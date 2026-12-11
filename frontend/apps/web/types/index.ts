@@ -86,5 +86,7 @@ export interface ApplicationFilters {
   stage?: string
   platform_id?: number
   company_id?: number
+  work_mode?: string
+  q?: string
   archived?: boolean
 }

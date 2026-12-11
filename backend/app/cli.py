@@ -1,0 +1,690 @@
+"""Command line interface for JobAppliesTracker.
+
+Run it as ``jat`` after ``pip install -e .`` or as ``python -m app.cli`` from
+the ``backend`` directory. It talks to the same SQLite database (or PostgreSQL
+URL) as the API and reuses the backend service rules, so validation, salary
+coherence and stage history behave exactly like the web UI.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import shutil
+import sys
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_USAGE = 2
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+def _normalize_db_argument(value: str) -> str:
+    """Turn a file path or shorthand into a SQLAlchemy URL."""
+    raw = value.strip()
+    if raw.startswith("postgres://"):
+        raw = raw.replace("postgres://", "postgresql://", 1)
+    if raw.startswith("postgresql://"):
+        return raw.replace("postgresql://", "postgresql+psycopg2://", 1)
+    if "://" in raw:
+        return raw
+    return f"sqlite:///{raw}"
+
+
+def _fail(message: str, *, as_json: bool = False, code: int = EXIT_ERROR) -> int:
+    if as_json:
+        print(json.dumps({"ok": False, "error": message}, ensure_ascii=False))
+    else:
+        print(f"error: {message}", file=sys.stderr)
+    return code
+
+
+def _print_table(headers: list[str], rows: list[list[object]]) -> None:
+    if not rows:
+        print("(no records)")
+        return
+    matrix = [[("" if cell is None else str(cell)) for cell in row] for row in rows]
+    widths = [len(header) for header in headers]
+    for row in matrix:
+        widths = [max(width, len(cell)) for width, cell in zip(widths, row)]
+    line = "  ".join(header.ljust(width) for header, width in zip(headers, widths))
+    print(line.rstrip())
+    print("  ".join("-" * width for width in widths))
+    for row in matrix:
+        print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
+
+
+def _parse_date(value: str | None) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value.strip())
+    except ValueError:
+        raise ValueError(f"invalid date '{value}': use YYYY-MM-DD")
+
+
+def _parse_datetime(value: str | None, *, fallback: datetime | None = None) -> datetime | None:
+    if not value:
+        return fallback
+    text = value.strip()
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        parsed_date = _parse_date(text)
+        if parsed_date is not None:
+            return datetime.combine(parsed_date, datetime.min.time())
+        raise ValueError(f"invalid date '{value}': use YYYY-MM-DD or ISO 8601")
+
+
+def _optional_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _parse_salary(value: str | None) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        return Decimal(value.replace(",", "").strip())
+    except InvalidOperation:
+        raise ValueError(f"invalid salary '{value}'")
+
+
+def _short(value: object, limit: int = 40) -> str:
+    text = "" if value is None else str(value)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _run_alembic_upgrade(db_url: str) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    config.attributes["db_url"] = db_url
+    command.upgrade(config, "head")
+
+
+def _seed(db) -> list[str]:
+    from app.services.job_platform import seed_default_platforms
+
+    created = seed_default_platforms(db)
+    return [platform.name for platform in created]
+
+
+def _print_application(db, app, *, as_json: bool, include_history: bool = False) -> None:
+    from app.services.application import serialize_application
+
+    payload = serialize_application(app)
+    if include_history:
+        from app.services.application_history import get_history
+
+        payload["history"] = [
+            {
+                "id": entry.id,
+                "stage": entry.stage,
+                "date": entry.date.date().isoformat(),
+                "notes": entry.notes,
+            }
+            for entry in get_history(db, app.id)
+        ]
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, default=str))
+        return
+    rows = [[key, value] for key, value in payload.items() if key != "history"]
+    _print_table(["field", "value"], rows)
+    if include_history:
+        print("\nHistory:")
+        _print_table(
+            ["date", "stage", "notes"],
+            [[item["date"], item["stage"], item["notes"]] for item in payload["history"]],
+        )
+
+
+# --------------------------------------------------------------------------- #
+# Commands
+# --------------------------------------------------------------------------- #
+
+
+def cmd_init(args) -> int:
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+
+    _run_alembic_upgrade(settings.database_url)
+    if settings.sqlite_path is not None:
+        print(f"database: {settings.sqlite_path}")
+    else:
+        print(f"database: {settings.database_url}")
+    if args.seed:
+        with SessionLocal() as db:
+            created = _seed(db)
+        print(f"seeded platforms: {', '.join(created) if created else 'none (already present)'}")
+    print("ready")
+    return EXIT_OK
+
+
+def cmd_add(args) -> int:
+    from app.core.database import SessionLocal
+    from app.schemas.application import ApplicationCreate
+    from app.services.application import create_application
+    from app.services.job_platform import resolve_platform
+
+    applied = _parse_date(args.applied) or date.today()
+    with SessionLocal() as db:
+        platform = resolve_platform(db, args.platform)
+        data = ApplicationCreate(
+            platform_id=platform.id,
+            job_title=args.role.strip(),
+            company=_optional_text(args.company),
+            salary=_parse_salary(args.salary),
+            salary_currency=_optional_text(args.currency),
+            pay_period=_optional_text(args.period),
+            seniority=_optional_text(args.seniority),
+            contract_type=_optional_text(args.regime),
+            work_mode=args.mode,
+            application_url=_optional_text(args.url),
+            current_stage=args.stage,
+            status=args.status,
+            applied_at=applied,
+        )
+        application = create_application(db, data)
+        _print_application(db, application, as_json=args.json)
+    return EXIT_OK
+
+
+def cmd_list(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.application import get_applications, serialize_application
+    from app.services.job_platform import resolve_platform
+
+    with SessionLocal() as db:
+        platform_id = None
+        if args.platform:
+            platform_id = resolve_platform(db, args.platform, create=False).id
+        applications = get_applications(
+            db,
+            status=_optional_text(args.status),
+            stage=_optional_text(args.stage),
+            platform_id=platform_id,
+            archived=args.archived,
+            work_mode=args.mode,
+            q=args.q,
+            limit=args.limit,
+        )
+        payload = [serialize_application(application) for application in applications]
+
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+        return EXIT_OK
+    _print_table(
+        ["id", "company", "role", "mode", "regime", "stage", "status", "applied", "platform"],
+        [
+            [
+                item["id"],
+                _short(item["company"], 28),
+                _short(item["job_title"], 36),
+                item["work_mode"] or "",
+                item["contract_type"] or "",
+                item["stage"],
+                item["status"],
+                item["applied_at"] or "",
+                item["platform"] or "",
+            ]
+            for item in payload
+        ],
+    )
+    print(f"\n{len(payload)} application(s)")
+    return EXIT_OK
+
+
+def cmd_show(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.application import get_application
+
+    with SessionLocal() as db:
+        application = get_application(db, args.id)
+        if application is None:
+            return _fail(f"application {args.id} not found", as_json=args.json)
+        _print_application(db, application, as_json=args.json, include_history=True)
+    return EXIT_OK
+
+
+def cmd_edit(args) -> int:
+    from app.core.database import SessionLocal
+    from app.schemas.application import ApplicationUpdate
+    from app.services.application import get_application, update_application
+    from app.services.job_platform import resolve_platform
+
+    with SessionLocal() as db:
+        application = get_application(db, args.id)
+        if application is None:
+            return _fail(f"application {args.id} not found", as_json=args.json)
+
+        updates: dict = {}
+        if args.role is not None:
+            updates["job_title"] = args.role.strip()
+        if args.company is not None:
+            updates["company"] = _optional_text(args.company)
+        if args.mode is not None:
+            updates["work_mode"] = args.mode
+        if args.regime is not None:
+            updates["contract_type"] = _optional_text(args.regime)
+        if args.seniority is not None:
+            updates["seniority"] = _optional_text(args.seniority)
+        if args.status is not None:
+            updates["status"] = args.status
+        if args.url is not None:
+            updates["application_url"] = _optional_text(args.url)
+        if args.applied is not None:
+            updates["applied_at"] = _parse_date(args.applied)
+        if args.platform is not None:
+            updates["platform_id"] = resolve_platform(db, args.platform).id
+        if args.salary is not None:
+            salary = _parse_salary(args.salary)
+            updates["salary"] = salary
+            if salary is not None:
+                updates["salary_currency"] = _optional_text(args.currency) or application.salary_currency
+                updates["pay_period"] = _optional_text(args.period) or application.pay_period
+            else:
+                updates["salary_currency"] = None
+                updates["pay_period"] = None
+        elif args.currency is not None or args.period is not None:
+            if application.salary is None:
+                return _fail("set a salary before currency or pay period", as_json=args.json)
+            updates["salary_currency"] = _optional_text(args.currency) or application.salary_currency
+            updates["pay_period"] = _optional_text(args.period) or application.pay_period
+
+        if not updates:
+            return _fail("nothing to update", as_json=args.json, code=EXIT_USAGE)
+
+        data = ApplicationUpdate(**updates)
+        updated = update_application(db, args.id, data)
+        _print_application(db, updated, as_json=args.json)
+    return EXIT_OK
+
+
+def cmd_move(args) -> int:
+    from app.core.database import SessionLocal
+    from app.schemas.application_history import ApplicationHistoryCreate
+    from app.services.application import get_application
+    from app.services.application_history import advance_stage
+
+    with SessionLocal() as db:
+        application = get_application(db, args.id)
+        if application is None:
+            return _fail(f"application {args.id} not found", as_json=args.json)
+        when = _parse_datetime(args.date, fallback=datetime.now())
+        entry = advance_stage(
+            db,
+            args.id,
+            ApplicationHistoryCreate(stage=args.stage, date=when, notes=_optional_text(args.note)),
+        )
+        payload = {
+            "application_id": args.id,
+            "stage": entry.stage,
+            "date": entry.date.isoformat(),
+            "notes": entry.notes,
+        }
+        db.refresh(application)
+        payload["current_stage"] = application.current_stage
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        print(f"application {args.id} moved to '{payload['stage']}'")
+    return EXIT_OK
+
+
+def cmd_stages(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.meta import get_stage_counts
+
+    with SessionLocal() as db:
+        stages = get_stage_counts(db, archived=args.archived)
+    if args.json:
+        print(json.dumps(stages, ensure_ascii=False))
+        return EXIT_OK
+    _print_table(["stage", "applications"], [[row["name"], row["count"]] for row in stages])
+    return EXIT_OK
+
+
+def cmd_stats(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.meta import get_stats
+
+    with SessionLocal() as db:
+        stats = get_stats(db)
+    if args.json:
+        print(json.dumps(stats, ensure_ascii=False))
+        return EXIT_OK
+    print(f"active: {stats['active']}   archived: {stats['archived']}   offers: {stats['offers']}")
+    _print_table(
+        ["stage", "count"],
+        [[row["name"], row["count"]] for row in stats["by_stage"] if row["count"]],
+    )
+    return EXIT_OK
+
+
+def cmd_archive(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.application import archive_application
+
+    with SessionLocal() as db:
+        application = archive_application(db, args.id)
+        if application is None:
+            return _fail(f"application {args.id} not found", as_json=args.json)
+        if args.json:
+            print(json.dumps({"id": args.id, "archived": True}, ensure_ascii=False))
+        else:
+            print(f"application {args.id} archived")
+    return EXIT_OK
+
+
+def cmd_restore(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.application import restore_application
+
+    with SessionLocal() as db:
+        application = restore_application(db, args.id)
+        if application is None:
+            return _fail(f"application {args.id} not found", as_json=args.json)
+        if args.json:
+            print(json.dumps({"id": args.id, "archived": False}, ensure_ascii=False))
+        else:
+            print(f"application {args.id} restored")
+    return EXIT_OK
+
+
+def cmd_rm(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.application import delete_application, get_application
+
+    if not args.yes:
+        return _fail("refusing to delete without --yes", as_json=args.json, code=EXIT_USAGE)
+    with SessionLocal() as db:
+        application = get_application(db, args.id)
+        if application is None:
+            return _fail(f"application {args.id} not found", as_json=args.json)
+        delete_application(db, args.id)
+    if args.json:
+        print(json.dumps({"id": args.id, "deleted": True}, ensure_ascii=False))
+    else:
+        print(f"application {args.id} deleted")
+    return EXIT_OK
+
+
+def cmd_export(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.application import get_applications, serialize_application
+
+    columns = [
+        "id",
+        "company",
+        "job_title",
+        "work_mode",
+        "contract_type",
+        "seniority",
+        "status",
+        "stage",
+        "applied_at",
+        "application_url",
+        "platform",
+        "salary",
+        "salary_currency",
+        "pay_period",
+    ]
+    with SessionLocal() as db:
+        applications = get_applications(db, archived=args.archived)
+        rows = [serialize_application(application) for application in applications]
+
+    if args.out == "-":
+        handle = sys.stdout
+        close = False
+    else:
+        destination = Path(args.out).expanduser()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        handle = destination.open("w", encoding="utf-8", newline="")
+        close = True
+    try:
+        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+    finally:
+        if close:
+            handle.close()
+    if args.out != "-" and not args.json:
+        print(f"exported {len(rows)} application(s) to {args.out}")
+    return EXIT_OK
+
+
+def cmd_db_backup(args) -> int:
+    from app.core.config import settings
+
+    source = settings.sqlite_path
+    if source is None:
+        return _fail("backup is only available for SQLite databases", as_json=args.json)
+    if not source.exists():
+        return _fail(f"database not found at {source}", as_json=args.json)
+    destination = Path(args.out).expanduser() if args.out else source.with_name(
+        f"{source.stem}-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}{source.suffix}"
+    )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, destination)
+    if args.json:
+        print(json.dumps({"backup": str(destination)}, ensure_ascii=False))
+    else:
+        print(f"backup written to {destination}")
+    return EXIT_OK
+
+
+def cmd_db_migrate_sqlite(args) -> int:
+    from app.core.database import build_engine
+    from app.db.copy import copy_database
+
+    target_url = _normalize_db_argument(args.target)
+    if not target_url.startswith("sqlite"):
+        return _fail("--target must be a SQLite path", as_json=args.json)
+    target_path = Path(target_url.split("sqlite:///", 1)[-1]).expanduser().resolve()
+    if target_path.exists():
+        if not args.force:
+            return _fail(
+                f"{target_path} already exists; pass --force to replace it",
+                as_json=args.json,
+                code=EXIT_USAGE,
+            )
+        target_path.unlink()
+
+    source_url = _normalize_db_argument(args.source) if args.source else None
+    if source_url is None:
+        from app.core.config import settings
+
+        source_url = settings.database_url
+    if source_url.startswith("sqlite"):
+        source_path = Path(source_url.split("sqlite:///", 1)[-1]).expanduser().resolve()
+        if not source_path.exists():
+            return _fail(f"source database not found at {source_path}", as_json=args.json)
+
+    _run_alembic_upgrade(target_url)
+
+    source_engine = build_engine(source_url)
+    target_engine = build_engine(target_url)
+    try:
+        report = copy_database(source_engine, target_engine)
+    finally:
+        source_engine.dispose()
+        target_engine.dispose()
+
+    if args.json:
+        print(json.dumps({"target": str(target_path), "tables": report}, ensure_ascii=False))
+    else:
+        print(f"copied to {target_path}")
+        _print_table(["table", "rows"], [[name, count] for name, count in report.items()])
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- #
+# Parser
+# --------------------------------------------------------------------------- #
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="jat",
+        description="Track job applications from the terminal (same rules as the web app).",
+    )
+    parser.add_argument(
+        "--db",
+        help="SQLite file or database URL (default: DATABASE_URL or ./jobappliestracker.db)",
+    )
+    parser.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    sub = parser.add_subparsers(dest="command")
+
+    def with_common(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
+        # Same destinations as the root flags, defaulting to SUPPRESS so the
+        # root value is kept when the flag is not repeated after the command.
+        p.add_argument("--db", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        p.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        return p
+
+    init = with_common(sub.add_parser("init", help="create/upgrade the database and seed default platforms"))
+    init.add_argument("--no-seed", dest="seed", action="store_false", help="skip default platforms")
+    init.set_defaults(func=cmd_init, seed=True)
+
+    add = with_common(sub.add_parser("add", help="add an application"))
+    add.add_argument("--role", "-r", required=True, help="job title")
+    add.add_argument("--company", "-c")
+    add.add_argument("--mode", help="remote | hybrid | onsite (also remoto/hibrido/presencial)")
+    add.add_argument("--regime", help="contract type, e.g. CLT, PJ, internship")
+    add.add_argument("--status", default="active")
+    add.add_argument("--stage", default="application")
+    add.add_argument("--applied", help="application date (YYYY-MM-DD, default today)")
+    add.add_argument("--platform", help="platform name or id (default: Direct)")
+    add.add_argument("--url", help="job posting URL")
+    add.add_argument("--salary")
+    add.add_argument("--currency", help="3-letter currency code, e.g. BRL")
+    add.add_argument("--period", help="annual | monthly | hourly")
+    add.add_argument("--seniority")
+    add.set_defaults(func=cmd_add)
+
+    listing = with_common(sub.add_parser("list", help="list applications"))
+    listing.add_argument("--q", help="search company, role, platform, stage or status")
+    listing.add_argument("--status")
+    listing.add_argument("--stage")
+    listing.add_argument("--mode", help="remote | hybrid | onsite")
+    listing.add_argument("--platform", help="platform name or id")
+    listing.add_argument("--archived", action="store_true")
+    listing.add_argument("--limit", type=int)
+    listing.set_defaults(func=cmd_list)
+
+    show = with_common(sub.add_parser("show", help="show one application and its stage history"))
+    show.add_argument("id", type=int)
+    show.set_defaults(func=cmd_show)
+
+    edit = with_common(sub.add_parser("edit", help="edit an application"))
+    edit.add_argument("id", type=int)
+    edit.add_argument("--role", "-r")
+    edit.add_argument("--company", "-c")
+    edit.add_argument("--mode")
+    edit.add_argument("--regime")
+    edit.add_argument("--status")
+    edit.add_argument("--seniority")
+    edit.add_argument("--url")
+    edit.add_argument("--applied")
+    edit.add_argument("--platform")
+    edit.add_argument("--salary")
+    edit.add_argument("--currency")
+    edit.add_argument("--period")
+    edit.set_defaults(func=cmd_edit)
+
+    move = with_common(sub.add_parser("move", help="move an application to a stage"))
+    move.add_argument("id", type=int)
+    move.add_argument("stage")
+    move.add_argument("--note")
+    move.add_argument("--date", help="when the stage changed (default now)")
+    move.set_defaults(func=cmd_move)
+
+    stages = with_common(sub.add_parser("stages", help="list stages with application counts"))
+    stages.add_argument("--archived", action="store_true")
+    stages.set_defaults(func=cmd_stages)
+
+    stats = with_common(sub.add_parser("stats", help="summary counts"))
+    stats.set_defaults(func=cmd_stats)
+
+    archive = with_common(sub.add_parser("archive", help="archive an application"))
+    archive.add_argument("id", type=int)
+    archive.set_defaults(func=cmd_archive)
+
+    restore = with_common(sub.add_parser("restore", help="restore an archived application"))
+    restore.add_argument("id", type=int)
+    restore.set_defaults(func=cmd_restore)
+
+    rm = with_common(sub.add_parser("rm", help="delete an application"))
+    rm.add_argument("id", type=int)
+    rm.add_argument("--yes", action="store_true", help="confirm deletion")
+    rm.set_defaults(func=cmd_rm)
+
+    export = with_common(sub.add_parser("export", help="export applications to CSV"))
+    export.add_argument("--out", default="-", help="output file (default: stdout)")
+    export.add_argument("--archived", action="store_true")
+    export.set_defaults(func=cmd_export)
+
+    db = with_common(sub.add_parser("db", help="database maintenance"))
+    db_sub = db.add_subparsers(dest="db_command")
+
+    backup = with_common(db_sub.add_parser("backup", help="copy the SQLite database file"))
+    backup.add_argument("--out", help="destination file")
+    backup.set_defaults(func=cmd_db_backup)
+
+    migrate = with_common(
+        db_sub.add_parser(
+            "migrate-to-sqlite",
+            help="copy every table from a source database into a new SQLite file",
+        )
+    )
+    migrate.add_argument("--source", help="source database URL (default: the configured one)")
+    migrate.add_argument("--target", required=True, help="SQLite file to create")
+    migrate.add_argument("--force", action="store_true", help="replace an existing target file")
+    migrate.set_defaults(func=cmd_db_migrate_sqlite)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if not getattr(args, "command", None):
+        parser.print_help()
+        return EXIT_USAGE
+    if args.db:
+        os.environ["DATABASE_URL"] = _normalize_db_argument(args.db)
+
+    try:
+        return int(args.func(args) or EXIT_OK)
+    except ValueError as error:
+        return _fail(str(error), as_json=args.json)
+    except Exception as error:  # noqa: BLE001 - CLI boundary: report, do not traceback
+        from fastapi import HTTPException
+        from pydantic import ValidationError
+
+        if isinstance(error, HTTPException):
+            return _fail(str(error.detail), as_json=args.json)
+        if isinstance(error, ValidationError):
+            messages = "; ".join(
+                f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+                for item in error.errors()
+            )
+            return _fail(messages, as_json=args.json)
+        return _fail(str(error), as_json=args.json)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

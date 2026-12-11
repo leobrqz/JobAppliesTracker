@@ -17,10 +17,21 @@ def list_applications(
     platform_id: Optional[int] = None,
     company_id: Optional[int] = None,
     archived: bool = False,
+    work_mode: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: Optional[int] = None,
     db: Session = Depends(get_db),
 ) -> list[ApplicationResponse]:
     return application_service.get_applications(
-        db, status=status, stage=stage, platform_id=platform_id, company_id=company_id, archived=archived
+        db,
+        status=status,
+        stage=stage,
+        platform_id=platform_id,
+        company_id=company_id,
+        archived=archived,
+        work_mode=work_mode,
+        q=q,
+        limit=limit,
     )
 
 

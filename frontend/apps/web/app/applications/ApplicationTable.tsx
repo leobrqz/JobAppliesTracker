@@ -27,6 +27,13 @@ import {
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
+import {
   Table,
   TableBody,
   TableCell,
@@ -46,10 +53,27 @@ import { StageHistoryDialog } from "@/components/StageHistoryDialog"
 import { formatCompensation } from "@/lib/compensation-display"
 import { formatDate } from "@/lib/display"
 import { formatResumeColumn } from "@/lib/formatResumeColumn"
+import {
+  STATUS_LABELS,
+  STATUS_OPTIONS,
+  WORK_MODE_LABELS,
+  WORK_MODE_OPTIONS,
+  workModeLabel,
+} from "@/lib/application-options"
 import { useApplicationsTablePreferences } from "@/hooks/useApplicationsTablePreferences"
 import { usePreference } from "@/hooks/usePreference"
-import { archiveApplication, deleteApplication, restoreApplication } from "@/services/applications.service"
-import type { ApplicationResponse, CompanyResponse, ResumeResponse } from "@/types"
+import {
+  archiveApplication,
+  deleteApplication,
+  restoreApplication,
+  updateApplication,
+} from "@/services/applications.service"
+import type {
+  ApplicationResponse,
+  ApplicationUpdate,
+  CompanyResponse,
+  ResumeResponse,
+} from "@/types"
 import { ApplicationDetailDialog } from "./ApplicationDetailDialog"
 
 interface Props {
@@ -79,6 +103,32 @@ export function ApplicationTable({
   const [historyAppId, setHistoryAppId] = useState<number | null>(null)
   const [appointmentsApp, setAppointmentsApp] = useState<ApplicationResponse | null>(null)
   const [detailApp, setDetailApp] = useState<ApplicationResponse | null>(null)
+  const [editingCell, setEditingCell] = useState<{ id: number; field: "work_mode" | "status" } | null>(
+    null,
+  )
+
+  const patchCell = useCallback(
+    async (
+      application: ApplicationResponse,
+      patch: { work_mode?: "remote" | "hybrid" | "onsite" | null; status?: string },
+    ) => {
+      setEditingCell(null)
+      onRefresh((current) =>
+        current.map((item) => (item.id === application.id ? { ...item, ...patch } : item)),
+      )
+      const result = await updateApplication(application.id, patch)
+      if (result.error) {
+        toast.error(result.error)
+        onRefresh()
+      } else {
+        toast.success("Application updated")
+        onRefresh((current) =>
+          current.map((item) => (item.id === application.id ? result.data ?? item : item)),
+        )
+      }
+    },
+    [onRefresh],
+  )
 
   const handleArchive = useCallback(
     async (id: number) => {
@@ -131,8 +181,32 @@ export function ApplicationTable({
 
   const columns = useMemo((): ColumnDef<ApplicationResponse, any>[] => {
     const out: ColumnDef<ApplicationResponse, any>[] = [
+      columnHelper.display({
+        id: "row_number",
+        header: () => <span className="block text-right tabular-nums">#</span>,
+        cell: ({ row, table }) => (
+          <span className="block text-right text-xs tabular-nums text-muted-foreground">
+            {(table.getState().pagination.pageIndex * table.getState().pagination.pageSize +
+              row.index +
+              1)
+              .toString()
+              .padStart(2, "0")}
+          </span>
+        ),
+      }),
+      columnHelper.accessor("company", {
+        header: "Company",
+        cell: (info) =>
+          info.getValue() ? (
+            <span className="block max-w-[14rem] truncate font-medium" title={info.getValue() ?? ""}>
+              {info.getValue()}
+            </span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+      }),
       columnHelper.accessor("job_title", {
-        header: "Job Title",
+        header: "Role",
         cell: ({ row, getValue }) => (
           <Button
             type="button"
@@ -144,13 +218,59 @@ export function ApplicationTable({
           </Button>
         ),
       }),
+      columnHelper.accessor((row) => workModeLabel(row.work_mode), {
+        id: "work_mode",
+        header: "Work mode",
+        cell: ({ row, getValue }) => {
+          const application = row.original
+          const editing = editingCell?.id === application.id && editingCell.field === "work_mode"
+          if (editing) {
+            return (
+              <Select
+                defaultOpen
+                value={application.work_mode ?? "__none__"}
+                onValueChange={(value) =>
+                  patchCell(application, {
+                    work_mode: value === "__none__" ? null : (value as "remote" | "hybrid" | "onsite"),
+                  })
+                }
+                onOpenChange={(open) => {
+                  if (!open) setEditingCell(null)
+                }}
+              >
+                <SelectTrigger className="h-7 w-32" aria-label="Work mode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Not set</SelectItem>
+                  {WORK_MODE_OPTIONS.map((mode) => (
+                    <SelectItem key={mode} value={mode}>
+                      {WORK_MODE_LABELS[mode]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )
+          }
+          return (
+            <button
+              type="button"
+              className="w-full cursor-pointer rounded px-1 py-0.5 text-left text-sm hover:bg-accent"
+              onClick={() => setEditingCell({ id: application.id, field: "work_mode" })}
+              aria-label={`Edit work mode for ${application.job_title}`}
+            >
+              {getValue() ?? <span className="text-muted-foreground">—</span>}
+            </button>
+          )
+        },
+      }),
+      columnHelper.accessor("contract_type", {
+        header: "Regime",
+        cell: (info) => info.getValue() ?? <span className="text-muted-foreground">—</span>,
+      }),
       columnHelper.accessor("platform_id", {
         header: "Platform",
         cell: (info) => platforms[info.getValue()] ?? info.getValue(),
-      }),
-      columnHelper.accessor("company", {
-        header: "Company",
-        cell: (info) => info.getValue() ?? <span className="text-muted-foreground">—</span>,
       }),
     ]
 
@@ -230,15 +350,62 @@ export function ApplicationTable({
     out.push(
       columnHelper.accessor("current_stage", {
         header: "Stage",
-        cell: (info) => <Badge variant="secondary">{info.getValue()}</Badge>,
+        cell: ({ row, getValue }) => (
+          <button
+            type="button"
+            className="cursor-pointer rounded px-1 py-0.5 text-left hover:bg-accent"
+            onClick={() => setHistoryAppId(row.original.id)}
+            aria-label={`Change stage for ${row.original.job_title}`}
+          >
+            <Badge variant="secondary">{getValue()}</Badge>
+          </button>
+        ),
       }),
       columnHelper.accessor("status", {
         header: "Status",
-        cell: (info) => <Badge variant="outline">{info.getValue()}</Badge>,
+        cell: ({ row, getValue }) => {
+          const application = row.original
+          const editing = editingCell?.id === application.id && editingCell.field === "status"
+          if (editing) {
+            return (
+              <Select
+                defaultOpen
+                value={application.status}
+                onValueChange={(value) => patchCell(application, { status: value })}
+                onOpenChange={(open) => {
+                  if (!open) setEditingCell(null)
+                }}
+              >
+                <SelectTrigger className="h-7 w-36" aria-label="Status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUS_OPTIONS.map((status) => (
+                    <SelectItem key={status} value={status}>
+                      {STATUS_LABELS[status]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )
+          }
+          return (
+            <button
+              type="button"
+              className="cursor-pointer rounded px-1 py-0.5 text-left hover:bg-accent"
+              onClick={() => setEditingCell({ id: application.id, field: "status" })}
+              aria-label={`Edit status for ${application.job_title}`}
+            >
+              <Badge variant="outline">{STATUS_LABELS[getValue()] ?? getValue()}</Badge>
+            </button>
+          )
+        },
       }),
       columnHelper.accessor("applied_at", {
-        header: "Date Applied",
-        cell: (info) => formatDate(info.getValue(), locale),
+        header: "Applied",
+        cell: (info) => (
+          <span className="tabular-nums">{formatDate(info.getValue(), locale)}</span>
+        ),
       }),
     )
 
@@ -394,7 +561,19 @@ export function ApplicationTable({
 
     out.push(actions)
     return out
-  }, [tablePrefs, platforms, resumeMap, locale, archived, onEdit, handleArchive, handleRestore, handleDelete])
+  }, [
+    tablePrefs,
+    platforms,
+    resumeMap,
+    locale,
+    archived,
+    onEdit,
+    handleArchive,
+    handleRestore,
+    handleDelete,
+    editingCell,
+    patchCell,
+  ])
 
   const table = useReactTable({
     data,
@@ -411,13 +590,14 @@ export function ApplicationTable({
     <TooltipProvider>
       <div
         className={cn(
-          "rounded-md border",
-          tablePrefs.compactDensity &&
-            "[&_[data-slot=table-head]]:h-8 [&_[data-slot=table-head]]:px-1.5 [&_[data-slot=table-head]]:text-xs [&_[data-slot=table-cell]]:p-1.5 [&_[data-slot=table-cell]]:text-xs",
+          "max-h-[calc(100vh-15rem)] overflow-auto rounded-md border bg-card",
+          tablePrefs.compactDensity
+            ? "[&_[data-slot=table-head]]:h-8 [&_[data-slot=table-head]]:px-1.5 [&_[data-slot=table-head]]:text-xs [&_[data-slot=table-cell]]:p-1.5 [&_[data-slot=table-cell]]:text-xs"
+            : "[&_[data-slot=table-head]]:h-9 [&_[data-slot=table-head]]:px-2 [&_[data-slot=table-head]]:text-xs [&_[data-slot=table-head]]:uppercase [&_[data-slot=table-head]]:tracking-wide [&_[data-slot=table-head]]:text-muted-foreground [&_[data-slot=table-cell]]:px-2 [&_[data-slot=table-cell]]:py-1.5",
         )}
       >
         <Table>
-          <TableHeader>
+          <TableHeader className="sticky top-0 z-10 bg-muted/80 backdrop-blur">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
@@ -444,7 +624,10 @@ export function ApplicationTable({
               table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  className={row.original.archived_at ? "text-muted-foreground" : ""}
+                  className={cn(
+                    "group hover:bg-muted/40",
+                    row.original.archived_at && "text-muted-foreground",
+                  )}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>

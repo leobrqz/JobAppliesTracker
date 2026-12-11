@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jobappliestracker"
+version = "0.3.0"
+description = "Track job applications with a local SQLite database, a web UI, a CLI and an MCP server."
+requires-python = ">=3.11"
+dependencies = [
+  "alembic==1.20.1",
+  "fastapi==0.167.0",
+  "mcp==2.3.0",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.4",
+  "python-dotenv==1.2.4",
+  "python-multipart==0.0.34",
+  "SQLAlchemy==2.1.10",
+  "uvicorn==0.56.0",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg2-binary==2.9.13"]
+dev = ["pytest==9.2.0", "httpx==0.29.0"]
+
+[project.scripts]
+jat = "app.cli:main"
+jat-mcp = "app.mcp_server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]

@@ -1,13 +1,12 @@
 "use client"
 
+import { Input } from "@workspace/ui/components/input"
 import { Label } from "@workspace/ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePlatforms } from "@/hooks/usePlatforms"
+import { STAGE_OPTIONS, STATUS_OPTIONS, STATUS_LABELS, WORK_MODE_LABELS, WORK_MODE_OPTIONS } from "@/lib/application-options"
 import type { ApplicationFilters, CompanyResponse, JobPlatformResponse } from "@/types"
-
-const STAGE_OPTIONS = ["application", "screening", "interview", "assessment", "offer", "closed"]
-const STATUS_OPTIONS = ["active", "in_progress", "closed", "rejected", "offered"]
 
 const ALL_SENTINEL = "__all__"
 
@@ -27,6 +26,39 @@ export function ApplicationFiltersBar({ filters, onChange }: Props) {
   return (
     <div className="contents">
       <div className="space-y-1">
+        <Label className="text-xs" htmlFor="applications-search">
+          Search
+        </Label>
+        <Input
+          id="applications-search"
+          value={filters.q ?? ""}
+          onChange={(event) => update({ q: event.target.value || undefined })}
+          placeholder="Company, role, stage…"
+          className="w-56"
+        />
+      </div>
+
+      <div className="space-y-1">
+        <Label className="text-xs">Work mode</Label>
+        <Select
+          value={filters.work_mode ?? ALL_SENTINEL}
+          onValueChange={(v: string) => update({ work_mode: v === ALL_SENTINEL ? undefined : v })}
+        >
+          <SelectTrigger className="w-36">
+            <SelectValue placeholder="All modes" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_SENTINEL}>All modes</SelectItem>
+            {WORK_MODE_OPTIONS.map((mode) => (
+              <SelectItem key={mode} value={mode}>
+                {WORK_MODE_LABELS[mode]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="space-y-1">
         <Label className="text-xs">Status</Label>
         <Select
           value={filters.status ?? ALL_SENTINEL}
@@ -39,7 +71,7 @@ export function ApplicationFiltersBar({ filters, onChange }: Props) {
             <SelectItem value={ALL_SENTINEL}>All statuses</SelectItem>
             {STATUS_OPTIONS.map((s) => (
               <SelectItem key={s} value={s}>
-                {s}
+                {STATUS_LABELS[s]}
               </SelectItem>
             ))}
           </SelectContent>

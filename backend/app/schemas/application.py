@@ -5,8 +5,11 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, field_validator, model_validator
 
+from app.core.constants import normalize_work_mode
+
 
 PayPeriod = Literal["annual", "monthly", "hourly"]
+WorkMode = Literal["remote", "hybrid", "onsite"]
 
 
 class ApplicationCreate(BaseModel):
@@ -18,12 +21,18 @@ class ApplicationCreate(BaseModel):
     pay_period: Optional[PayPeriod] = None
     seniority: Optional[str] = None
     contract_type: Optional[str] = None
+    work_mode: Optional[WorkMode] = None
     application_url: Optional[str] = None
     current_stage: str
     status: str
     applied_at: date
     resume_id: Optional[int] = None
     company_id: Optional[int] = None
+
+    @field_validator("work_mode", mode="before")
+    @classmethod
+    def normalize_mode(cls, v: Optional[str]) -> Optional[str]:
+        return normalize_work_mode(v)
 
     @field_validator("salary_currency", mode="before")
     @classmethod
@@ -54,11 +63,17 @@ class ApplicationUpdate(BaseModel):
     pay_period: Optional[PayPeriod] = None
     seniority: Optional[str] = None
     contract_type: Optional[str] = None
+    work_mode: Optional[WorkMode] = None
     application_url: Optional[str] = None
     status: Optional[str] = None
     applied_at: Optional[date] = None
     resume_id: Optional[int] = None
     company_id: Optional[int] = None
+
+    @field_validator("work_mode", mode="before")
+    @classmethod
+    def normalize_mode_update(cls, v: Optional[str]) -> Optional[str]:
+        return normalize_work_mode(v)
 
     @field_validator("salary_currency", mode="before")
     @classmethod
@@ -94,6 +109,7 @@ class ApplicationResponse(BaseModel):
     pay_period: Optional[str]
     seniority: Optional[str]
     contract_type: Optional[str]
+    work_mode: Optional[str]
     application_url: Optional[str]
     current_stage: str
     status: str

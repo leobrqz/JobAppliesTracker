@@ -27,8 +27,8 @@ def upgrade() -> None:
       sa.Column("compensation_period", sa.String(length=20), nullable=True),
       sa.Column("summary", sa.Text(), nullable=True),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
   )
   op.create_index("ix_experience_entry_display_order", "experience_entry", ["display_order"])
@@ -39,8 +39,8 @@ def upgrade() -> None:
       sa.Column("experience_entry_id", sa.Integer(), nullable=False),
       sa.Column("content", sa.Text(), nullable=False),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
       sa.ForeignKeyConstraint(["experience_entry_id"], ["experience_entry.id"], ondelete="CASCADE"),
   )
@@ -58,8 +58,8 @@ def upgrade() -> None:
       sa.Column("is_current", sa.Boolean(), server_default=sa.text("false"), nullable=False),
       sa.Column("description", sa.Text(), nullable=True),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
   )
   op.create_index("ix_education_entry_display_order", "education_entry", ["display_order"])
@@ -70,8 +70,8 @@ def upgrade() -> None:
       sa.Column("education_entry_id", sa.Integer(), nullable=False),
       sa.Column("content", sa.Text(), nullable=False),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
       sa.ForeignKeyConstraint(["education_entry_id"], ["education_entry.id"], ondelete="CASCADE"),
   )
@@ -90,8 +90,8 @@ def upgrade() -> None:
       sa.Column("is_current", sa.Boolean(), server_default=sa.text("false"), nullable=False),
       sa.Column("description", sa.Text(), nullable=True),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
   )
   op.create_index("ix_project_entry_display_order", "project_entry", ["display_order"])
@@ -102,8 +102,8 @@ def upgrade() -> None:
       sa.Column("project_entry_id", sa.Integer(), nullable=False),
       sa.Column("content", sa.Text(), nullable=False),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
       sa.ForeignKeyConstraint(["project_entry_id"], ["project_entry.id"], ondelete="CASCADE"),
   )
@@ -116,8 +116,8 @@ def upgrade() -> None:
       sa.Column("name", sa.String(length=255), nullable=False),
       sa.Column("description", sa.Text(), nullable=True),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
   )
   op.create_index("ix_skill_group_display_order", "skill_group", ["display_order"])
@@ -129,8 +129,8 @@ def upgrade() -> None:
       sa.Column("name", sa.String(length=255), nullable=False),
       sa.Column("level", sa.String(length=100), nullable=True),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
       sa.ForeignKeyConstraint(["skill_group_id"], ["skill_group.id"], ondelete="CASCADE"),
   )

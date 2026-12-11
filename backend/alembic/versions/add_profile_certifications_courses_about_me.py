@@ -26,8 +26,8 @@ def upgrade() -> None:
       sa.Column("attachment_mime_type", sa.String(length=100), nullable=True),
       sa.Column("notes", sa.Text(), nullable=True),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
   )
   op.create_index("ix_certification_entry_display_order", "certification_entry", ["display_order"])
@@ -45,8 +45,8 @@ def upgrade() -> None:
       sa.Column("attachment_mime_type", sa.String(length=100), nullable=True),
       sa.Column("notes", sa.Text(), nullable=True),
       sa.Column("display_order", sa.Integer(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
   )
   op.create_index("ix_course_entry_display_order", "course_entry", ["display_order"])
@@ -55,8 +55,8 @@ def upgrade() -> None:
       "profile_about_me",
       sa.Column("id", sa.Integer(), nullable=False),
       sa.Column("description", sa.Text(), nullable=False),
-      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+      sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+      sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
       sa.PrimaryKeyConstraint("id"),
   )
 

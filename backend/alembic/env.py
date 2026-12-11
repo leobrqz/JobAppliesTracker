@@ -9,7 +9,7 @@ from logging.config import fileConfig
 from alembic import context
 
 from app.core.config import settings
-from app.core.database import Base, engine
+from app.core.database import Base, build_engine
 from app import models
 
 config = context.config
@@ -17,14 +17,22 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# A caller (the CLI) can point a migration run at another database without
+# touching the process-wide settings: ``config.attributes["db_url"]`` or
+# ``alembic -x db_url=...``.
+db_url = (
+    context.get_x_argument(as_dictionary=True).get("db_url")
+    or config.attributes.get("db_url")
+    or settings.database_url
+)
+config.set_main_option("sqlalchemy.url", db_url)
 
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=settings.DATABASE_URL,
+        url=db_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -35,8 +43,14 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+    migrated_engine = build_engine(db_url)
+    with migrated_engine.connect() as connection:
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            render_as_batch=db_url.startswith("sqlite"),
+            compare_type=True,
+        )
 
         with context.begin_transaction():
             context.run_migrations()

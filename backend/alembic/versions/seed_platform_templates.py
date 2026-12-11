@@ -7,6 +7,7 @@ Create Date: 2026-03-08
 """
 from typing import Sequence, Union
 
+import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c84706b0babd"
@@ -49,24 +50,20 @@ PLATFORM_TEMPLATES = [
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
     for template in PLATFORM_TEMPLATES:
-        icon_val = f"'{template['icon']}'" if template["icon"] else "NULL"
-        base_url_val = f"'{template['base_url']}'" if template["base_url"] else "NULL"
-        applications_url_val = (
-            f"'{template['applications_url']}'" if template["applications_url"] else "NULL"
-        )
-        op.execute(
-            f"""
-            INSERT INTO platform_template (name, icon, base_url, applications_url, created_at)
-            VALUES (
-                '{template["name"]}',
-                {icon_val},
-                {base_url_val},
-                {applications_url_val},
-                now()
-            )
-            ON CONFLICT DO NOTHING
-            """
+        exists = bind.execute(
+            sa.text("SELECT 1 FROM platform_template WHERE name = :name"),
+            {"name": template["name"]},
+        ).first()
+        if exists:
+            continue
+        bind.execute(
+            sa.text(
+                "INSERT INTO platform_template (name, icon, base_url, applications_url, created_at) "
+                "VALUES (:name, :icon, :base_url, :applications_url, CURRENT_TIMESTAMP)"
+            ),
+            template,
         )
 
 

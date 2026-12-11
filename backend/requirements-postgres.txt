@@ -1,0 +1,3 @@
+# Optional: only for PostgreSQL installations.
+# Use a postgresql:// DATABASE_URL after installing this file.
+psycopg2-binary==2.9.13

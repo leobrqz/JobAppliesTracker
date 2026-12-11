@@ -9,6 +9,7 @@ from app.routes.appointment import router as appointment_router
 from app.routes.company import router as company_router
 from app.routes.dashboard import router as dashboard_router
 from app.routes.job_platform import router as job_platform_router
+from app.routes.meta import router as meta_router
 from app.routes.platform_template import router as platform_template_router
 from app.routes.profile_about_me import router as profile_about_me_router
 from app.routes.profile_certification import router as profile_certification_router
@@ -48,3 +49,4 @@ app.include_router(application_router)
 app.include_router(application_history_router)
 app.include_router(appointment_router)
 app.include_router(dashboard_router)
+app.include_router(meta_router)

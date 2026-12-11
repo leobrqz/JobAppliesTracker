@@ -20,6 +20,7 @@ class Application(Base):
     pay_period: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     seniority: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     contract_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    work_mode: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     application_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     current_stage: Mapped[str] = mapped_column(String(100), nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False)

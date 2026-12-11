@@ -26,3 +26,12 @@ skills-lock.json
 
 
 nul
+# Local SQLite databases and test artifacts
+*.db
+*.db-journal
+*.db-wal
+backend/storage
+frontend/.e2e/
+frontend/test-results/
+frontend/playwright-report/
+frontend/e2e/artifacts/

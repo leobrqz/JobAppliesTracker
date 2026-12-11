@@ -16,6 +16,7 @@ const { sampleApp, StageHistoryDialogSpy } = vi.hoisted(() => {
     pay_period: null,
     seniority: null,
     contract_type: null,
+    work_mode: "remote",
     application_url: null,
     status: "active",
     current_stage: "screening",
@@ -44,6 +45,7 @@ vi.mock("@/services/applications.service", () => ({
   archiveApplication: vi.fn().mockResolvedValue({ data: sampleApp, error: null }),
   restoreApplication: vi.fn().mockResolvedValue({ data: sampleApp, error: null }),
   deleteApplication: vi.fn().mockResolvedValue({ data: null, error: null }),
+  updateApplication: vi.fn().mockResolvedValue({ data: sampleApp, error: null }),
 }))
 
 vi.mock("sonner", () => ({

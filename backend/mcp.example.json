@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "jobappliestracker": {
+      "command": "python",
+      "args": ["-m", "app.mcp_server"],
+      "cwd": "C:/path/to/JobAppliesTracker/backend",
+      "env": {
+        "DATABASE_URL": "sqlite:///./jobappliestracker.db"
+      }
+    }
+  }
+}

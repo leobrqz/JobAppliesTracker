@@ -24,8 +24,8 @@ def upgrade() -> None:
         sa.Column("file_path", sa.String(500), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("archived_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+        sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name"),
     )
@@ -36,8 +36,8 @@ def upgrade() -> None:
         sa.Column("label", sa.String(100), nullable=False),
         sa.Column("value", sa.Text(), nullable=False),
         sa.Column("type", sa.String(50), nullable=False),
-        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+        sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
 
@@ -48,7 +48,7 @@ def upgrade() -> None:
         sa.Column("icon", sa.String(500), nullable=True),
         sa.Column("base_url", sa.String(500), nullable=True),
         sa.Column("applications_url", sa.String(500), nullable=True),
-        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
 
@@ -61,8 +61,8 @@ def upgrade() -> None:
         sa.Column("applications_url", sa.String(500), nullable=True),
         sa.Column("registered_at", sa.TIMESTAMP(), nullable=False),
         sa.Column("manual_resume", sa.Boolean(), nullable=False),
-        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+        sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
 
@@ -81,8 +81,8 @@ def upgrade() -> None:
         sa.Column("applied_at", sa.TIMESTAMP(), nullable=False),
         sa.Column("resume_id", sa.Integer(), nullable=True),
         sa.Column("archived_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+        sa.Column("updated_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
         sa.ForeignKeyConstraint(["platform_id"], ["job_platform.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["resume_id"], ["resume.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
@@ -97,7 +97,7 @@ def upgrade() -> None:
         sa.Column("stage", sa.String(100), nullable=False),
         sa.Column("date", sa.TIMESTAMP(), nullable=False),
         sa.Column("notes", sa.Text(), nullable=True),
-        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.TIMESTAMP(), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
         sa.ForeignKeyConstraint(["application_id"], ["application.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )

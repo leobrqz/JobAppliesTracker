@@ -35,6 +35,13 @@ import { useCompanies } from "@/hooks/useCompanies"
 import { usePlatforms } from "@/hooks/usePlatforms"
 import { useResumeMap } from "@/hooks/useResumeMap"
 import {
+  CONTRACT_SUGGESTIONS,
+  STATUS_LABELS,
+  STATUS_OPTIONS,
+  WORK_MODE_LABELS,
+  WORK_MODE_OPTIONS,
+} from "@/lib/application-options"
+import {
   CURATED_CURRENCY_CODES,
   NO_CURRENCY,
   NO_PAY_PERIOD,
@@ -51,9 +58,9 @@ import type {
 } from "@/types"
 
 const NO_RESUME_VALUE = "__none__"
+const NO_WORK_MODE = "__none__"
 
 const STAGE_SUGGESTIONS = ["application", "screening", "interview", "assessment", "offer", "closed"]
-const STATUS_SUGGESTIONS = ["active", "in_progress", "closed", "rejected", "offered"]
 
 interface FormValues {
   platform_id: string
@@ -63,6 +70,7 @@ interface FormValues {
   pay_period: string
   seniority: string
   contract_type: string
+  work_mode: string
   application_url: string
   current_stage: string
   status: string
@@ -113,6 +121,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
           pay_period: selectedApplication.pay_period ?? "",
           seniority: selectedApplication.seniority ?? "",
           contract_type: selectedApplication.contract_type ?? "",
+          work_mode: selectedApplication.work_mode ?? "",
           application_url: selectedApplication.application_url ?? "",
           current_stage: selectedApplication.current_stage,
           status: selectedApplication.status,
@@ -130,6 +139,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
           pay_period: "",
           seniority: "",
           contract_type: "",
+          work_mode: "",
           application_url: "",
           current_stage: "application",
           status: "active",
@@ -182,6 +192,9 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
           : {}),
         seniority: values.seniority.trim() || undefined,
         contract_type: values.contract_type.trim() || undefined,
+        work_mode: values.work_mode
+          ? (values.work_mode as "remote" | "hybrid" | "onsite")
+          : null,
         application_url: values.application_url.trim() || undefined,
         status: values.status,
         applied_at: values.applied_at as unknown as string,
@@ -208,6 +221,9 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
           : {}),
         seniority: values.seniority.trim() || undefined,
         contract_type: values.contract_type.trim() || undefined,
+        work_mode: values.work_mode
+          ? (values.work_mode as "remote" | "hybrid" | "onsite")
+          : null,
         application_url: values.application_url.trim() || undefined,
         current_stage: values.current_stage,
         status: values.status,
@@ -228,6 +244,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
 
   const currentStageValue = watch("current_stage")
   const statusValue = watch("status")
+  const workModeValue = watch("work_mode")
   const platformValue = watch("platform_id")
   const resumeIdValue = watch("resume_id")
   const payPeriodValue = watch("pay_period")
@@ -422,14 +439,43 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
             </div>
           </FieldGroup>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-4">
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="seniority">Seniority</Label>
               <Input id="seniority" {...register("seniority")} placeholder="e.g. Senior" />
             </div>
             <div className="flex min-w-0 flex-col gap-1.5">
-              <Label htmlFor="contract_type">Contract Type</Label>
-              <Input id="contract_type" {...register("contract_type")} placeholder="e.g. Full-time" />
+              <Label>Work mode</Label>
+              <Select
+                value={workModeValue ? workModeValue : NO_WORK_MODE}
+                onValueChange={(v) => setValue("work_mode", v === NO_WORK_MODE ? "" : v)}
+              >
+                <SelectTrigger className="w-full min-w-0">
+                  <SelectValue placeholder="Not set" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_WORK_MODE}>Not set</SelectItem>
+                  {WORK_MODE_OPTIONS.map((mode) => (
+                    <SelectItem key={mode} value={mode}>
+                      {WORK_MODE_LABELS[mode]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="contract_type">Regime / contract type</Label>
+              <Input
+                id="contract_type"
+                list="contract-type-suggestions"
+                {...register("contract_type")}
+                placeholder="e.g. CLT, PJ, Full-time"
+              />
+              <datalist id="contract-type-suggestions">
+                {CONTRACT_SUGGESTIONS.map((option) => (
+                  <option key={option} value={option} />
+                ))}
+              </datalist>
             </div>
           </div>
 
@@ -507,9 +553,9 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
                   <SelectValue placeholder="Select status" />
                 </SelectTrigger>
                 <SelectContent>
-                  {STATUS_SUGGESTIONS.map((s) => (
+                  {STATUS_OPTIONS.map((s) => (
                     <SelectItem key={s} value={s}>
-                      {s}
+                      {STATUS_LABELS[s]}
                     </SelectItem>
                   ))}
                 </SelectContent>

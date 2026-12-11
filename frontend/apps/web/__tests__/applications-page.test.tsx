@@ -35,6 +35,7 @@ vi.mock("@/hooks/useApplications", () => ({
         pay_period: null,
         seniority: null,
         contract_type: null,
+        work_mode: "remote",
         application_url: null,
         status: "active",
         current_stage: "interview",
