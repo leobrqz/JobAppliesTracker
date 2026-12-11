@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -53,13 +55,45 @@ def update_resume(db: Session, resume_id: int, data: ResumeUpdate) -> Resume | N
 
 
 def delete_resume(db: Session, resume_id: int) -> bool:
+    """Delete a resume and its file without losing the record on file errors.
+
+    The file is moved aside first. If that fails (for example the file is
+    locked), the database row is kept intact; if the commit fails afterwards,
+    the file is moved back. Only after a successful commit is the file removed.
+    """
     resume = get_resume(db, resume_id)
     if resume is None:
         return False
-    stored_path = resume.file_path
-    db.delete(resume)
-    db.commit()
-    delete_file(stored_path)
+
+    file_path = Path(get_file_path(resume.file_path))
+    quarantine: Path | None = None
+    if file_path.exists():
+        quarantine = file_path.with_name(f".deleting-{uuid4().hex}-{file_path.name}")
+        try:
+            os.replace(file_path, quarantine)
+        except OSError as error:
+            raise HTTPException(
+                status_code=409,
+                detail="Resume file is in use and could not be deleted; the record was kept",
+            ) from error
+
+    try:
+        db.delete(resume)
+        db.commit()
+    except Exception:
+        db.rollback()
+        if quarantine is not None and quarantine.exists():
+            try:
+                os.replace(quarantine, file_path)
+            except OSError:
+                pass
+        raise
+
+    if quarantine is not None:
+        try:
+            quarantine.unlink()
+        except OSError:
+            pass
     return True
 
 

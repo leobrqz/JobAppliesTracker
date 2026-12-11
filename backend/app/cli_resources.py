@@ -12,8 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.cli_support import EXIT_ERROR, EXIT_OK, EXIT_USAGE, fail, optional_text, parse_datetime, print_table
-
-MAX_RESUME_BYTES = 10 * 1024 * 1024
+from app.core.constants import MAX_RESUME_BYTES
 
 
 def _print_json_or_table(args, payload, headers, rows) -> None:
@@ -415,7 +414,11 @@ def cmd_resume_add(args) -> int:
     path = Path(args.file).expanduser().resolve()
     if not path.is_file():
         return fail(f"file not found: {path}", as_json=args.json)
-    data = path.read_bytes()
+    if path.stat().st_size > MAX_RESUME_BYTES:
+        return fail("file exceeds 10 MB", as_json=args.json)
+    # Read at most one byte past the limit instead of loading a huge file.
+    with path.open("rb") as handle:
+        data = handle.read(MAX_RESUME_BYTES + 1)
     if not data:
         return fail("file is empty", as_json=args.json)
     if len(data) > MAX_RESUME_BYTES:

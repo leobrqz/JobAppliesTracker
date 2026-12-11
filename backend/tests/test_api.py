@@ -175,6 +175,63 @@ def test_company_migration_keeps_history_rows(tmp_path: Path):
     engine.dispose()
 
 
+def test_editing_history_date_recomputes_current_stage(client: TestClient):
+    application = _create(client)  # history: application at 2026-01-05
+    added = client.post(
+        f"/api/applications/{application['id']}/history",
+        json={"stage": "screening", "date": "2026-01-06T10:00:00"},
+    )
+    assert added.status_code == 201
+
+    history = client.get(f"/api/applications/{application['id']}/history").json()
+    assert [entry["stage"] for entry in history] == ["application", "screening"]
+
+    moved_date = client.patch(
+        f"/api/applications/{application['id']}/history/{history[0]['id']}",
+        json={"date": "2026-01-09T10:00:00"},
+    )
+    assert moved_date.status_code == 200, moved_date.text
+    assert client.get(f"/api/applications/{application['id']}").json()["current_stage"] == "application"
+
+
+def test_resume_delete_keeps_record_when_file_is_locked(client: TestClient, tmp_path: Path, monkeypatch):
+    import shutil
+
+    import app.services.resume as resume_service
+    from app.core.config import settings
+
+    storage_dir = tmp_path / "storage-delete"
+    monkeypatch.setattr(settings, "STORAGE_DIR", str(storage_dir))
+    upload = client.post(
+        "/api/resumes/",
+        data={"name": "Locked CV"},
+        files={"file": ("cv.pdf", b"%PDF locked", "application/pdf")},
+    )
+    assert upload.status_code == 201, upload.text
+    resume = upload.json()
+
+    original_replace = resume_service.os.replace
+
+    def locked_replace(*args, **kwargs):
+        raise PermissionError("file is locked")
+
+    resume_service.os.replace = locked_replace
+    try:
+        failed = client.delete(f"/api/resumes/{resume['id']}")
+    finally:
+        resume_service.os.replace = original_replace
+
+    assert failed.status_code == 409, failed.text
+    assert client.get(f"/api/resumes/{resume['id']}").status_code == 200
+    assert client.get(f"/api/resumes/{resume['id']}/download").status_code == 200
+    assert any(path.is_file() for path in storage_dir.rglob("*"))
+
+    monkeypatch.setattr(settings, "STORAGE_DIR", str(storage_dir))
+    assert client.delete(f"/api/resumes/{resume['id']}").status_code == 204
+    assert client.get(f"/api/resumes/{resume['id']}").status_code == 404
+    shutil.rmtree(storage_dir, ignore_errors=True)
+
+
 def test_dashboard_endpoints_work_on_sqlite(client: TestClient):
     first = _create(client, company="Acme", status="offered")
     second = _create(client, company="Globex", job_title="Designer", applied_at="2026-01-10")

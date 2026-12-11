@@ -99,6 +99,10 @@ def update_history_entry(
     if "notes" in updates:
         entry.notes = updates["notes"]
 
+    # Sessions use autoflush=False: make the edited date/stage visible before
+    # the query that decides which history entry is the latest one.
+    db.flush()
+
     application = db.query(Application).filter(Application.id == application_id).first()
     if application is None:
         raise HTTPException(status_code=404, detail="Application not found")

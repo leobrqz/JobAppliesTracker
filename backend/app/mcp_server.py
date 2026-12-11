@@ -706,18 +706,22 @@ def create_resume(
     """Upload a resume from base64 content (max 10 MB)."""
     import base64
 
+    from app.core.constants import MAX_RESUME_BASE64_CHARS, MAX_RESUME_BYTES
     from app.schemas.resume import ResumeCreate
     from app.services.resume import upload_resume
 
     if not name.strip():
         raise ValueError("name is required")
+    # Reject before decoding: a huge base64 payload must not be materialized.
+    if len(content_base64) > MAX_RESUME_BASE64_CHARS:
+        raise ValueError("resume content exceeds 10 MB")
     try:
         data = base64.b64decode(content_base64, validate=True)
     except Exception as error:  # noqa: BLE001 - report a readable tool error
         raise ValueError(f"content_base64 is not valid base64: {error}") from error
     if not data:
         raise ValueError("resume content is empty")
-    if len(data) > 10 * 1024 * 1024:
+    if len(data) > MAX_RESUME_BYTES:
         raise ValueError("resume content exceeds 10 MB")
     ResumeCreate(name=name.strip(), description=description)
     with _session() as db:

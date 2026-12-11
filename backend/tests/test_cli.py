@@ -247,6 +247,18 @@ def test_cli_manages_companies_platforms_appointments_and_resumes(cli, sqlite_db
     assert platform["id"] not in {row["id"] for row in json.loads(cli("platforms", "--json").stdout)}
 
 
+def test_resume_upload_rejects_oversized_file(cli, tmp_path: Path):
+    from app.core.constants import MAX_RESUME_BYTES
+
+    oversized = tmp_path / "huge.pdf"
+    oversized.write_bytes(b"x" * (MAX_RESUME_BYTES + 1))
+
+    result = cli("resume-add", "--name", "Huge CV", "--file", str(oversized))
+    assert result.returncode == 1
+    assert "exceeds 10 MB" in result.stderr
+    assert json.loads(cli("resumes", "--json").stdout) == []
+
+
 def test_init_is_idempotent(cli, sqlite_db: Path):
     import sqlite3
 

@@ -31,6 +31,10 @@ PAY_PERIODS = ("annual", "monthly", "hourly")
 
 DEFAULT_PLATFORM = "Direct"
 
+MAX_RESUME_BYTES = 10 * 1024 * 1024
+# Base64 expands by 4/3; allow the padding characters without decoding first.
+MAX_RESUME_BASE64_CHARS = ((MAX_RESUME_BYTES + 2) // 3) * 4 + 4
+
 
 def normalize_work_mode(value: Optional[str]) -> Optional[str]:
     """Return the canonical work mode, or None when empty.

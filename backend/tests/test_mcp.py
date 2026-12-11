@@ -80,6 +80,8 @@ def _mcp_list(result):
 def test_mcp_resource_tools(sqlite_db: Path):
     import base64
 
+    from app.core.constants import MAX_RESUME_BASE64_CHARS
+
     async def scenario():
         async with Client(_stdio(sqlite_db)) as client:
             tools = {tool.name for tool in (await client.list_tools()).tools}
@@ -146,6 +148,13 @@ def test_mcp_resource_tools(sqlite_db: Path):
                 )
             )
             assert appointment["application_id"] is None
+
+            oversized = await client.call_tool(
+                "create_resume",
+                {"name": "Huge CV", "content_base64": "!" * (MAX_RESUME_BASE64_CHARS + 1)},
+            )
+            assert oversized.is_error is True
+            assert "exceeds 10 MB" in oversized.content[0].text
 
             resume = _mcp_payload(
                 await client.call_tool(
