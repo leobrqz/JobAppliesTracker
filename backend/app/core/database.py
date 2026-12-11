@@ -12,23 +12,23 @@ class Base(DeclarativeBase):
 
 
 def build_engine(url: str) -> Engine:
-    """Create an engine suited to the configured database.
+    """Create a SQLite engine.
 
-    SQLite is the default local database: the same connection is reused by
-    FastAPI's threadpool, so ``check_same_thread`` is disabled and foreign keys
-    are enforced for every connection (SQLite disables them by default).
+    The same connection is reused by FastAPI's threadpool, so
+    ``check_same_thread`` is disabled and foreign keys are enforced for every
+    connection (SQLite disables them by default).
     """
-    if url.startswith("sqlite"):
-        sqlite_engine = create_engine(url, connect_args={"check_same_thread": False})
+    if not url.startswith("sqlite:///"):
+        raise ValueError("JobAppliesTracker only supports SQLite databases")
+    engine = create_engine(url, connect_args={"check_same_thread": False})
 
-        @event.listens_for(sqlite_engine, "connect")
-        def _enable_sqlite_foreign_keys(dbapi_connection, _record) -> None:
-            cursor = dbapi_connection.cursor()
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.close()
+    @event.listens_for(engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection, _record) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
-        return sqlite_engine
-    return create_engine(url, pool_pre_ping=True)
+    return engine
 
 
 engine = build_engine(settings.database_url)

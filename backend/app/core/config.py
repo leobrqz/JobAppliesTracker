@@ -3,26 +3,20 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DATABASE_URL = "sqlite:///./jobappliestracker.db"
+SUPPORTED_SCHEME = "sqlite:///"
 
 
 def normalize_database_url(url: str) -> str:
-    """Normalize legacy and shorthand URLs so SQLAlchemy picks the right driver.
-
-    - ``postgres://`` (Heroku style) becomes ``postgresql://``
-    - ``postgresql://`` selects the psycopg2 driver explicitly
-    - a bare path or file name becomes a SQLite URL
-    """
+    """Return a SQLite URL from a path or a ``sqlite:///`` URL."""
     value = url.strip()
-    if value.startswith("postgres://"):
-        value = value.replace("postgres://", "postgresql://", 1)
-    # SQLAlchemy 2.1 defaults a bare postgresql:// URL to psycopg 3. Existing
-    # installations (and this project's optional extra) use psycopg2, so make
-    # the driver explicit. Use postgresql+psycopg:// to opt into psycopg 3.
-    if value.startswith("postgresql://"):
-        return value.replace("postgresql://", "postgresql+psycopg2://", 1)
-    if "://" in value:
+    if value.startswith(SUPPORTED_SCHEME):
         return value
-    return f"sqlite:///{value}"
+    if "://" in value:
+        raise ValueError(
+            "JobAppliesTracker uses a local SQLite database; "
+            "set DATABASE_URL to a sqlite:/// path"
+        )
+    return f"{SUPPORTED_SCHEME}{value}"
 
 
 class Settings(BaseSettings):
@@ -41,15 +35,9 @@ class Settings(BaseSettings):
         return normalize_database_url(self.DATABASE_URL)
 
     @property
-    def is_sqlite(self) -> bool:
-        return self.database_url.startswith("sqlite")
-
-    @property
     def sqlite_path(self) -> Path | None:
-        """Filesystem path of the SQLite database, when one is configured."""
-        if not self.is_sqlite:
-            return None
-        raw = self.database_url.split("sqlite:///", 1)[-1].split("?", 1)[0]
+        """Filesystem path of the SQLite database."""
+        raw = self.database_url.split(SUPPORTED_SCHEME, 1)[-1].split("?", 1)[0]
         if raw in {"", ":memory:"}:
             return None
         return Path(raw).expanduser().resolve()

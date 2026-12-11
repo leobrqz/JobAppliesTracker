@@ -1,9 +1,9 @@
 """Command line interface for JobAppliesTracker.
 
 Run it as ``jat`` after ``pip install -e .`` or as ``python -m app.cli`` from
-the ``backend`` directory. It talks to the same SQLite database (or PostgreSQL
-URL) as the API and reuses the backend service rules, so validation, salary
-coherence and stage history behave exactly like the web UI.
+the ``backend`` directory. It talks to the same SQLite database as the API and
+reuses the backend service rules, so validation, salary coherence, company
+linking and stage history behave exactly like the web UI.
 """
 
 from __future__ import annotations
@@ -26,14 +26,12 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
 def _normalize_db_argument(value: str) -> str:
-    """Turn a file path or shorthand into a SQLAlchemy URL."""
+    """Turn a file path or sqlite URL into a SQLite URL."""
     raw = value.strip()
-    if raw.startswith("postgres://"):
-        raw = raw.replace("postgres://", "postgresql://", 1)
-    if raw.startswith("postgresql://"):
-        return raw.replace("postgresql://", "postgresql+psycopg2://", 1)
-    if "://" in raw:
+    if raw.startswith("sqlite:///"):
         return raw
+    if "://" in raw:
+        raise ValueError("the CLI only supports SQLite databases")
     return f"sqlite:///{raw}"
 
 
@@ -175,15 +173,19 @@ def cmd_add(args) -> int:
     from app.core.database import SessionLocal
     from app.schemas.application import ApplicationCreate
     from app.services.application import create_application
+    from app.services.company import resolve_company
     from app.services.job_platform import resolve_platform
 
     applied = _parse_date(args.applied) or date.today()
     with SessionLocal() as db:
         platform = resolve_platform(db, args.platform)
+        company_name = _optional_text(args.company)
+        company = resolve_company(db, company_name)
         data = ApplicationCreate(
             platform_id=platform.id,
             job_title=args.role.strip(),
-            company=_optional_text(args.company),
+            company=company_name,
+            company_id=company.id if company else None,
             salary=_parse_salary(args.salary),
             salary_currency=_optional_text(args.currency),
             pay_period=_optional_text(args.period),
@@ -261,6 +263,7 @@ def cmd_edit(args) -> int:
     from app.core.database import SessionLocal
     from app.schemas.application import ApplicationUpdate
     from app.services.application import get_application, update_application
+    from app.services.company import resolve_company
     from app.services.job_platform import resolve_platform
 
     with SessionLocal() as db:
@@ -272,7 +275,10 @@ def cmd_edit(args) -> int:
         if args.role is not None:
             updates["job_title"] = args.role.strip()
         if args.company is not None:
-            updates["company"] = _optional_text(args.company)
+            company_name = _optional_text(args.company)
+            company = resolve_company(db, company_name)
+            updates["company"] = company_name
+            updates["company_id"] = company.id if company else None
         if args.mode is not None:
             updates["work_mode"] = args.mode
         if args.regime is not None:
@@ -352,6 +358,32 @@ def cmd_stages(args) -> int:
         print(json.dumps(stages, ensure_ascii=False))
         return EXIT_OK
     _print_table(["stage", "applications"], [[row["name"], row["count"]] for row in stages])
+    return EXIT_OK
+
+
+def cmd_platforms(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.job_platform import get_job_platforms
+
+    with SessionLocal() as db:
+        platforms = get_job_platforms(db)
+        payload = [
+            {
+                "id": platform.id,
+                "name": platform.name,
+                "base_url": platform.base_url,
+                "applications_url": platform.applications_url,
+                "manual_resume": platform.manual_resume,
+            }
+            for platform in platforms
+        ]
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+        return EXIT_OK
+    _print_table(
+        ["id", "name", "manual resume", "base url"],
+        [[item["id"], item["name"], "yes" if item["manual_resume"] else "no", item["base_url"] or ""] for item in payload],
+    )
     return EXIT_OK
 
 
@@ -485,51 +517,6 @@ def cmd_db_backup(args) -> int:
     return EXIT_OK
 
 
-def cmd_db_migrate_sqlite(args) -> int:
-    from app.core.database import build_engine
-    from app.db.copy import copy_database
-
-    target_url = _normalize_db_argument(args.target)
-    if not target_url.startswith("sqlite"):
-        return _fail("--target must be a SQLite path", as_json=args.json)
-    target_path = Path(target_url.split("sqlite:///", 1)[-1]).expanduser().resolve()
-    if target_path.exists():
-        if not args.force:
-            return _fail(
-                f"{target_path} already exists; pass --force to replace it",
-                as_json=args.json,
-                code=EXIT_USAGE,
-            )
-        target_path.unlink()
-
-    source_url = _normalize_db_argument(args.source) if args.source else None
-    if source_url is None:
-        from app.core.config import settings
-
-        source_url = settings.database_url
-    if source_url.startswith("sqlite"):
-        source_path = Path(source_url.split("sqlite:///", 1)[-1]).expanduser().resolve()
-        if not source_path.exists():
-            return _fail(f"source database not found at {source_path}", as_json=args.json)
-
-    _run_alembic_upgrade(target_url)
-
-    source_engine = build_engine(source_url)
-    target_engine = build_engine(target_url)
-    try:
-        report = copy_database(source_engine, target_engine)
-    finally:
-        source_engine.dispose()
-        target_engine.dispose()
-
-    if args.json:
-        print(json.dumps({"target": str(target_path), "tables": report}, ensure_ascii=False))
-    else:
-        print(f"copied to {target_path}")
-        _print_table(["table", "rows"], [[name, count] for name, count in report.items()])
-    return EXIT_OK
-
-
 # --------------------------------------------------------------------------- #
 # Parser
 # --------------------------------------------------------------------------- #
@@ -615,6 +602,11 @@ def build_parser() -> argparse.ArgumentParser:
     stages.add_argument("--archived", action="store_true")
     stages.set_defaults(func=cmd_stages)
 
+    sub_platforms = with_common(
+        sub.add_parser("platforms", help="list platforms available for applications")
+    )
+    sub_platforms.set_defaults(func=cmd_platforms)
+
     stats = with_common(sub.add_parser("stats", help="summary counts"))
     stats.set_defaults(func=cmd_stats)
 
@@ -643,17 +635,6 @@ def build_parser() -> argparse.ArgumentParser:
     backup.add_argument("--out", help="destination file")
     backup.set_defaults(func=cmd_db_backup)
 
-    migrate = with_common(
-        db_sub.add_parser(
-            "migrate-to-sqlite",
-            help="copy every table from a source database into a new SQLite file",
-        )
-    )
-    migrate.add_argument("--source", help="source database URL (default: the configured one)")
-    migrate.add_argument("--target", required=True, help="SQLite file to create")
-    migrate.add_argument("--force", action="store_true", help="replace an existing target file")
-    migrate.set_defaults(func=cmd_db_migrate_sqlite)
-
     return parser
 
 
@@ -665,7 +646,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return EXIT_USAGE
     if args.db:
-        os.environ["DATABASE_URL"] = _normalize_db_argument(args.db)
+        try:
+            os.environ["DATABASE_URL"] = _normalize_db_argument(args.db)
+        except ValueError as error:
+            return _fail(str(error), as_json=getattr(args, "json", False), code=EXIT_USAGE)
 
     try:
         return int(args.func(args) or EXIT_OK)

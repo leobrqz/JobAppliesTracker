@@ -28,6 +28,7 @@ def test_mcp_stdio_tools(sqlite_db: Path):
                 "create_application",
                 "update_application",
                 "move_application",
+                "list_platforms",
                 "list_stages",
                 "application_stats",
                 "archive_application",
@@ -51,6 +52,10 @@ def test_mcp_stdio_tools(sqlite_db: Path):
             application = json.loads(created.content[0].text)
             assert application["work_mode"] == "remote"
             assert application["salary_currency"] == "BRL"
+            assert application["company_id"] is not None
+
+            platforms = await client.call_tool("list_platforms", {})
+            assert "Direct" in {row["name"] for row in platforms.structured_content["result"]}
 
             found = await client.call_tool("search_applications", {"query": "acme"})
             assert found.is_error is False

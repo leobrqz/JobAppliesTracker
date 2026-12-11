@@ -21,6 +21,26 @@ def get_companies(db: Session, search: Optional[str] = None) -> list[Company]:
     return query.order_by(Company.name).all()
 
 
+def resolve_company(db: Session, name: str | None) -> Company | None:
+    """Find or create a company by name, like the web form does.
+
+    Used by the CLI and the MCP server so applications created outside the UI
+    are linked to the company directory too.
+    """
+    clean = (name or "").strip()
+    if not clean:
+        return None
+    company = (
+        db.query(Company)
+        .filter(func.lower(Company.name) == clean.lower())
+        .order_by(Company.id)
+        .first()
+    )
+    if company is not None:
+        return company
+    return create_company(db, CompanyCreate(name=clean))
+
+
 def create_company(db: Session, data: CompanyCreate) -> Company:
     company = Company(
         name=data.name,

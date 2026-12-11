@@ -13,27 +13,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    bind = op.get_bind()
-    if bind.dialect.name == "postgresql":
-        op.execute(
-            """
-            DO $$
-            BEGIN
-                IF NOT EXISTS (
-                    SELECT 1
-                    FROM pg_indexes
-                    WHERE schemaname = 'public'
-                      AND indexname = 'uq_company_name_ci'
-                ) THEN
-                    CREATE UNIQUE INDEX uq_company_name_ci ON company (LOWER(name));
-                END IF;
-            END
-            $$;
-            """
-        )
-    else:
-        # SQLite (and other dialects) support expression indexes directly.
-        op.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_company_name_ci ON company (LOWER(name))")
+    op.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_company_name_ci ON company (LOWER(name))")
 
 
 def downgrade() -> None:

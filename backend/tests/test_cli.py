@@ -43,6 +43,11 @@ def test_full_cli_flow(cli, sqlite_db: Path):
     payload = json.loads(shown.stdout)
     assert [entry["stage"] for entry in payload["history"]] == ["application", "interview"]
     assert payload["history"][-1]["notes"] == "call booked"
+    assert payload["company_id"] is not None
+
+    platforms = json.loads(cli("platforms", "--json").stdout)
+    assert {"id", "name", "manual_resume"} <= set(platforms[0])
+    assert "Direct" in {row["name"] for row in platforms}
 
     stages = json.loads(cli("stages", "--json").stdout)
     counts = {row["name"]: row["count"] for row in stages}
@@ -91,26 +96,16 @@ def test_search_ignores_accents_and_case(cli):
     assert found[0]["company"] == "São Paulo Tech"
 
 
-def test_backup_and_migrate_to_sqlite(cli, sqlite_db: Path, tmp_path: Path):
+def test_backup_copies_the_database(cli, sqlite_db: Path, tmp_path: Path):
     cli("add", "--role", "Analista", "--company", "Initech", "--mode", "presencial")
 
     backup = tmp_path / "backup.db"
     result = cli("db", "backup", "--out", str(backup), "--json")
     assert result.returncode == 0, result.stderr
     assert backup.exists()
-
-    target = tmp_path / "copy.db"
-    copied = cli("db", "migrate-to-sqlite", "--target", str(target), "--json")
-    assert copied.returncode == 0, copied.stderr
-    report = json.loads(copied.stdout)
-    assert report["tables"]["application"] == 1
-    assert report["tables"]["application_history"] == 1
-
-    copied_list = cli("--db", str(target), "list", "--json")
-    rows = json.loads(copied_list.stdout)
-    assert len(rows) == 1
-    assert rows[0]["company"] == "Initech"
-    assert rows[0]["work_mode"] == "onsite"
+    copied_list = json.loads(cli("--db", str(backup), "list", "--json").stdout)
+    assert len(copied_list) == 1
+    assert copied_list[0]["company"] == "Initech"
 
 
 def test_init_is_idempotent(cli, sqlite_db: Path):

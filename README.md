@@ -3,7 +3,7 @@
 # JobAppliesTracker
 
 > *No bloat. No ads. No subscriptions.  
- Runs on your machine or server.*
+ Runs on your machine, with one local database file.*
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)](https://react.dev/)
@@ -25,7 +25,7 @@ Track applications across platforms, manage companies, schedule interviews, and 
 |-------|------|
 | Frontend | Next.js 16, React 19, Tailwind CSS, shadcn/ui, Turborepo |
 | Backend | FastAPI, SQLAlchemy, Alembic |
-| Data | SQLite by default; PostgreSQL optional |
+| Data | SQLite (a single local file) |
 | Interfaces | Web UI, `jat` CLI, MCP server over stdio |
 | Testing | Vitest + React Testing Library, Pytest, Playwright |
 
@@ -58,23 +58,24 @@ jat add -r "Backend Developer" -c "Acme" --mode remoto --regime CLT \
   --applied 2026-12-01 --url https://acme.test/jobs/1
 jat list --q acme --status active
 jat move 1 interview --note "Technical interview booked"
+jat platforms
 jat stages
 jat export --out applications.csv
 ```
 
-Same validation, salary rules and stage history as the web app. `--json` is available on every command; exit codes are `0` success, `1` execution error, `2` misuse.
+Same validation, salary rules, company linking and stage history as the web app. `--json` is available on every command; exit codes are `0` success, `1` execution error, `2` misuse.
 
 ### MCP server (stdio)
 
 A native MCP server exposes the same operations to AI hosts:
 
-`search_applications`, `get_application`, `create_application`, `update_application`, `move_application`, `list_stages`, `application_stats`, `archive_application`, `restore_application`, `delete_application`.
+`search_applications`, `get_application`, `create_application`, `update_application`, `move_application`, `list_platforms`, `list_stages`, `application_stats`, `archive_application`, `restore_application`, `delete_application`.
 
 Point your host at `backend/mcp.example.json` (adjust the paths) or run `python -m app.mcp_server` from `backend`. On first run it creates and seeds the local SQLite database, so no separate setup step is needed. The tool errors are written for the model to read and correct, and `delete_application` requires `confirm=true`.
 
-## Setup (local SQLite, no Docker)
+## Setup (local SQLite)
 
-**Prerequisites:** Python 3.11+ and Node 20+ with pnpm.
+**Prerequisites:** Python 3.11+ and Node 20+ with pnpm. No Docker, no database server.
 
 ### 1. Backend
 
@@ -88,7 +89,7 @@ jat init                  # creates jobappliestracker.db and seeds default platf
 uvicorn app.main:app --reload
 ```
 
-`backend/.env` is optional now: without it the API uses `sqlite:///./jobappliestracker.db`. Copy `.env.example` only to change the database, storage directory or CORS origins.
+`backend/.env` is optional: without it the API uses `sqlite:///./jobappliestracker.db`. Copy `.env.example` only to change the database path, storage directory or CORS origins.
 
 ### 2. Frontend
 
@@ -109,53 +110,26 @@ cd frontend && pnpm test && pnpm build && pnpm test:e2e
 
 The Playwright suite seeds its own disposable database with fictional applications.
 
-## PostgreSQL (optional)
-
-Existing PostgreSQL installations keep working:
-
-```bash
-cd backend
-pip install -r requirements-postgres.txt
-DATABASE_URL=postgresql://postgres:root@localhost:5432/jobtracker alembic upgrade head
-```
-
-A `postgresql://` URL uses the psycopg2 driver explicitly, which keeps URLs from older installations working with SQLAlchemy 2.1. Use `postgresql+psycopg://` if you prefer psycopg 3.
-
-Docker Compose still runs the full stack with PostgreSQL:
-
-```bash
-docker compose up --build -d
-docker exec jobappliestracker-backend alembic upgrade head
-```
-
 ## Upgrading an existing installation
 
-Migrations are additive; the local SQLite setup did not remove any column or table.
+Migrations are additive and never drop user data. The `work_mode` column added by the latest migration is nullable, so older applications are kept exactly as they were.
 
 ```bash
 cd backend
-jat init                      # idempotent: applies pending migrations
+jat db backup --out before-upgrade.db   # optional safety copy of the SQLite file
+jat init                                # applies pending migrations; safe to rerun
 # or: alembic upgrade head
 ```
-
-To bring an existing PostgreSQL database into the local SQLite file:
-
-```bash
-jat db backup --out before-upgrade.db                     # SQLite safety copy
-jat db migrate-to-sqlite --source postgresql://user:pass@host/db --target ./jobappliestracker.db
-```
-
-The copy runs in one transaction, keeps primary keys and foreign keys, skips rows already present, and leaves the source untouched. Applications created before the `work_mode` column exist unchanged with an empty work mode.
 
 ## Configuration
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./jobappliestracker.db` | SQLite path or PostgreSQL URL |
-| `STORAGE_DIR` | `./storage` | Uploaded resumes |
+| `DATABASE_URL` | `sqlite:///./jobappliestracker.db` | SQLite file path or `sqlite:///` URL |
+| `STORAGE_DIR` | `./storage` | Uploaded resumes and attachments |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated frontend origins |
 
-The CLI accepts `--db <path-or-url>` to work against another database without touching `.env`.
+The CLI accepts `--db <path>` to work against another database without touching `.env`.
 
 ## Security notes
 

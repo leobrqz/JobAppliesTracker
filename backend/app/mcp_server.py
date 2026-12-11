@@ -156,15 +156,18 @@ def create_application(
     """Create an application. Salary needs currency and pay period, as in the UI."""
     from app.schemas.application import ApplicationCreate
     from app.services.application import create_application as create
+    from app.services.company import resolve_company
     from app.services.job_platform import resolve_platform
 
     applied = date.fromisoformat(applied_on) if applied_on else date.today()
     with _session() as db:
         platform_row = resolve_platform(db, platform)
+        company_row = resolve_company(db, company)
         data = ApplicationCreate(
             platform_id=platform_row.id,
             job_title=role,
             company=company,
+            company_id=company_row.id if company_row else None,
             work_mode=work_mode,
             contract_type=contract_type,
             status=status,
@@ -198,14 +201,18 @@ def update_application(
     """Update fields of an application. Stage changes go through move_application."""
     from app.schemas.application import ApplicationUpdate
     from app.services.application import update_application as update
+    from app.services.company import resolve_company
     from app.services.job_platform import resolve_platform
 
     with _session() as db:
         application = _require_application(db, application_id)
         updates: dict = {}
+        if company is not None:
+            company_row = resolve_company(db, company)
+            updates["company"] = company
+            updates["company_id"] = company_row.id if company_row else None
         for key, value in {
             "job_title": role,
-            "company": company,
             "work_mode": work_mode,
             "contract_type": contract_type,
             "status": status,
@@ -256,6 +263,25 @@ def move_application(
             "date": entry.date.isoformat(),
             "notes": entry.notes,
         }
+
+
+@mcp.tool()
+@_expected_errors
+def list_platforms() -> list[dict]:
+    """List platforms available for applications (name and id)."""
+    from app.services.job_platform import get_job_platforms
+
+    with _session() as db:
+        return [
+            {
+                "id": platform.id,
+                "name": platform.name,
+                "base_url": platform.base_url,
+                "applications_url": platform.applications_url,
+                "manual_resume": platform.manual_resume,
+            }
+            for platform in get_job_platforms(db)
+        ]
 
 
 @mcp.tool()
@@ -331,15 +357,10 @@ def _ensure_local_database() -> None:
     """Create and seed the SQLite database on first run.
 
     Hosts launch the server without a setup step, so a missing local database
-    is initialized in place. PostgreSQL installations keep the explicit
-    ``alembic upgrade head`` flow and are never touched here.
+    is initialized in place.
     """
     from sqlalchemy import inspect
 
-    from app.core.config import settings
-
-    if not settings.is_sqlite:
-        return
     from app.core.database import engine
 
     if inspect(engine).has_table("application"):

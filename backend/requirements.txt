@@ -1,4 +1,4 @@
-# Local setup: SQLite, no PostgreSQL and no Docker required.
+# Local setup: SQLite only, no database server required.
 alembic==1.20.1
 fastapi==0.167.0
 mcp==2.3.0

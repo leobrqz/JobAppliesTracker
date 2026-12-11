@@ -15,6 +15,9 @@ Next.js App Router monorepo scaffold for JobAppliesTracker.
 pnpm dev
 pnpm lint
 pnpm typecheck
+pnpm test          # Vitest + React Testing Library
+pnpm build         # required before the Playwright suite
+pnpm test:e2e      # seeds a disposable SQLite database and starts both servers
 ```
 
 ## API Types

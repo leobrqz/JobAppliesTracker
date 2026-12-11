@@ -50,6 +50,15 @@ def _create(client: TestClient, **overrides) -> dict:
     return response.json()
 
 
+def test_only_sqlite_urls_are_accepted():
+    from app.core.config import normalize_database_url
+
+    assert normalize_database_url("job.db") == "sqlite:///job.db"
+    assert normalize_database_url("sqlite:///job.db") == "sqlite:///job.db"
+    with pytest.raises(ValueError):
+        normalize_database_url("postgresql://user:pass@localhost/jobtracker")
+
+
 def test_work_mode_is_normalized_and_returned(client: TestClient):
     application = _create(client)
     assert application["work_mode"] == "remote"
