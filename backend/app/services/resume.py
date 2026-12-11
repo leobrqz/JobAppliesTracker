@@ -272,23 +272,12 @@ def reconcile_pending_resume_deletions() -> int:
         return reconcile_resume_deletions(db)
 
 
-def delete_resume(db: Session, resume_id: int) -> bool:
-    """Delete a resume and its file without losing the record on file errors.
-
-    The file is journaled and moved aside first; the database row is deleted
-    only after that. A failed commit restores the file, and any leftover state
-    is reconciled on the next startup or deletion attempt.
-    """
-    reconcile_resume_deletions(db)
-
-    resume = get_resume(db, resume_id)
-    if resume is None:
-        return False
-
+def _delete_resume_locked(db: Session, resume: Resume, directory: Path) -> bool:
+    """The deletion itself; the caller holds the interprocess lock."""
     file_path = Path(get_file_path(resume.file_path))
-    directory = _deletion_dir()
     journal: Path | None = None
     entry: dict | None = None
+
     if file_path.exists():
         token = uuid4().hex
         entry = {
@@ -299,14 +288,8 @@ def delete_resume(db: Session, resume_id: int) -> bool:
         }
         journal = directory / f"{token}.json"
         try:
-            with _deletion_lock(directory):
-                _write_journal(journal, entry)
-                os.replace(file_path, directory / entry["quarantine"])
-        except TimeoutError as error:
-            raise HTTPException(
-                status_code=409,
-                detail="Another resume cleanup is running; the record was kept",
-            ) from error
+            _write_journal(journal, entry)
+            os.replace(file_path, directory / entry["quarantine"])
         except OSError as error:
             _remove_journal(journal)
             raise HTTPException(
@@ -320,34 +303,44 @@ def delete_resume(db: Session, resume_id: int) -> bool:
     except Exception:
         db.rollback()
         if entry is not None and journal is not None:
-            try:
-                with _deletion_lock(directory):
-                    if _restore_quarantined(entry):
-                        _remove_journal(journal)
-            except TimeoutError:
-                logger.warning(
-                    "resume %s: rollback restore pending; left for the next attempt",
-                    resume_id,
-                )
+            if _restore_quarantined(entry):
+                _remove_journal(journal)
         raise
 
     if entry is not None and journal is not None:
-        try:
-            with _deletion_lock(directory):
-                quarantine = directory / entry["quarantine"]
-                if quarantine.exists() and not _unlink(quarantine):
-                    logger.warning(
-                        "resume %s: deletion committed but quarantined file cleanup failed; left for the next attempt",
-                        resume_id,
-                    )
-                else:
-                    _remove_journal(journal)
-        except TimeoutError:
+        quarantine = directory / entry["quarantine"]
+        if quarantine.exists() and not _unlink(quarantine):
             logger.warning(
-                "resume %s: deletion committed but cleanup is pending; left for the next attempt",
-                resume_id,
+                "resume %s: deletion committed but quarantined file cleanup failed; left for the next attempt",
+                resume.id,
             )
+        else:
+            _remove_journal(journal)
     return True
+
+
+def delete_resume(db: Session, resume_id: int) -> bool:
+    """Delete a resume and its file without losing the record on file errors.
+
+    The interprocess lock is held from the file move through the commit (or
+    rollback) and the final cleanup, so another process cannot reconcile or
+    delete this resume while the transaction is in flight.
+    """
+    reconcile_resume_deletions(db)
+
+    resume = get_resume(db, resume_id)
+    if resume is None:
+        return False
+
+    directory = _deletion_dir()
+    try:
+        with _deletion_lock(directory):
+            return _delete_resume_locked(db, resume, directory)
+    except TimeoutError as error:
+        raise HTTPException(
+            status_code=409,
+            detail="Another resume cleanup is running; the record was kept",
+        ) from error
 
 
 def archive_resume(db: Session, resume_id: int) -> Resume | None:

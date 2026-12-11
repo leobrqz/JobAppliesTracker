@@ -3,6 +3,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -245,3 +246,90 @@ with _deletion_lock(_deletion_dir()):
     assert reconcile_resume_deletions(db) == 1
     assert not journal.exists()
     assert not quarantine.exists()
+
+
+def test_lock_covers_move_and_commit_between_processes(resume_env, tmp_path):
+    db, resume, Session, engine = resume_env
+    resume_id = resume.id
+    original = Path(storage.get_file_path(resume.file_path))
+    db_url = str(engine.url)
+    marker = tmp_path / "moved.marker"
+    release = tmp_path / "release.marker"
+    backend = Path(__file__).resolve().parent.parent
+    environment = {
+        **os.environ,
+        "PYTHONPATH": str(backend),
+        "STORAGE_DIR": str(settings.storage_path),
+    }
+
+    paused_delete = """
+import sys, time
+from pathlib import Path
+from sqlalchemy.orm import sessionmaker
+from app.core.database import build_engine
+from app.services.resume import delete_resume
+
+db_url, marker, release = sys.argv[1], sys.argv[2], sys.argv[3]
+Session = sessionmaker(bind=build_engine(db_url), autoflush=False, expire_on_commit=False)
+with Session() as db:
+    real_commit = db.commit
+    def paused_commit():
+        Path(marker).write_text("moved")
+        while not Path(release).exists():
+            time.sleep(0.05)
+        real_commit()
+    db.commit = paused_commit
+    delete_resume(db, 1)
+print("done")
+"""
+    reconciler = """
+import json, sys
+from sqlalchemy.orm import sessionmaker
+from app.core.database import build_engine
+from app.services.resume import _deletion_dir, reconcile_resume_deletions
+
+Session = sessionmaker(bind=build_engine(sys.argv[1]), autoflush=False, expire_on_commit=False)
+with Session() as db:
+    resolved = reconcile_resume_deletions(db)
+print(json.dumps({"resolved": resolved, "journals": len(list(_deletion_dir().glob("*.json")))}))
+"""
+
+    deleting = subprocess.Popen(
+        [sys.executable, "-c", paused_delete, db_url, str(marker), str(release)],
+        cwd=backend,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.time() + 15
+        while not marker.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        assert marker.exists(), deleting.stderr.read() if deleting.stderr else "delete did not move the file"
+
+        other_process = subprocess.run(
+            [sys.executable, "-c", reconciler, db_url],
+            cwd=backend,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert other_process.returncode == 0, other_process.stderr
+        observed = json.loads(other_process.stdout.strip().splitlines()[-1])
+        assert observed == {"resolved": 0, "journals": 1}
+        assert not original.exists()
+
+        release.write_text("continue")
+        stdout, stderr = deleting.communicate(timeout=30)
+        assert deleting.returncode == 0, stderr or stdout
+    finally:
+        if deleting.poll() is None:
+            deleting.kill()
+            deleting.wait(timeout=10)
+
+    db.expire_all()
+    assert db.query(Resume).filter(Resume.id == resume_id).first() is None
+    assert not list(_journal_dir().glob("*.json"))
+    assert not original.exists()
