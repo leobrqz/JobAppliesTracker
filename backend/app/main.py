@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -21,7 +23,16 @@ from app.routes.profile_project import router as profile_project_router
 from app.routes.profile_skill import router as profile_skill_router
 from app.routes.resume import router as resume_router
 
-app = FastAPI(title="JobAppliesTracker API")
+@asynccontextmanager
+async def lifespan(_app):
+    # Finish or undo resume deletions interrupted by a crash or a locked file.
+    from app.services.resume import reconcile_pending_resume_deletions
+
+    reconcile_pending_resume_deletions()
+    yield
+
+
+app = FastAPI(title="JobAppliesTracker API", lifespan=lifespan)
 
 register_exception_handlers(app)
 

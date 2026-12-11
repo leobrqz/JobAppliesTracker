@@ -1,3 +1,5 @@
+import json
+import logging
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -6,10 +8,14 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.storage import delete_file, get_file_path, save_file
 from app.core import utcnow
 from app.models.resume import Resume
 from app.schemas.resume import ResumeCreate, ResumeUpdate
+
+logger = logging.getLogger(__name__)
+DELETION_DIR_NAME = ".resume-deletions"
 
 
 def get_resume(db: Session, resume_id: int) -> Resume | None:
@@ -54,24 +60,146 @@ def update_resume(db: Session, resume_id: int, data: ResumeUpdate) -> Resume | N
     return resume
 
 
+def _deletion_dir() -> Path:
+    return settings.storage_path / DELETION_DIR_NAME
+
+
+def _write_journal(path: Path, entry: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(entry), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _read_journal(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        logger.warning("resume deletion journal unreadable; left in place")
+        return None
+    if not isinstance(data, dict):
+        logger.warning("resume deletion journal invalid; left in place")
+        return None
+    required = {"resume_id", "stored_path", "quarantine"}
+    if not required <= set(data):
+        logger.warning("resume deletion journal incomplete; left in place")
+        return None
+    return data
+
+
+def _remove_journal(path: Path) -> bool:
+    try:
+        path.unlink()
+        return True
+    except OSError:
+        logger.warning("resume deletion journal could not be removed; left in place")
+        return False
+
+
+def _unlink(path: Path) -> bool:
+    try:
+        path.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _restore_quarantined(entry: dict) -> bool:
+    """Put a quarantined file back at its original path, or drop a duplicate."""
+    quarantine = _deletion_dir() / str(entry["quarantine"])
+    original = Path(get_file_path(str(entry["stored_path"])))
+    if not quarantine.exists():
+        return True
+    if original.exists():
+        return _unlink(quarantine)
+    try:
+        original.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(quarantine, original)
+        return True
+    except OSError:
+        logger.warning(
+            "resume %s: quarantined file could not be restored; left for the next attempt",
+            entry["resume_id"],
+        )
+        return False
+
+
+def reconcile_resume_deletions(db: Session) -> int:
+    """Finish or undo pending resume deletions from a previous attempt.
+
+    Idempotent: the database decides the outcome. A resume that still exists
+    gets its file back; a resume already deleted gets its quarantine removed.
+    Every unresolved cleanup is logged and retried on the next run.
+    """
+    directory = _deletion_dir()
+    if not directory.is_dir():
+        return 0
+
+    resolved = 0
+    for journal in sorted(directory.glob("*.json")):
+        entry = _read_journal(journal)
+        if entry is None:
+            continue
+        resume_exists = get_resume(db, int(entry["resume_id"])) is not None
+        if resume_exists:
+            if not _restore_quarantined(entry):
+                continue
+        else:
+            quarantine = directory / str(entry["quarantine"])
+            if quarantine.exists() and not _unlink(quarantine):
+                logger.warning(
+                    "resume %s: quarantined file cleanup failed; left for the next attempt",
+                    entry["resume_id"],
+                )
+                continue
+        if _remove_journal(journal):
+            resolved += 1
+    return resolved
+
+
+def reconcile_pending_resume_deletions() -> int:
+    """Startup helper: touch the database only when a journal exists."""
+    directory = _deletion_dir()
+    if not directory.is_dir() or not any(directory.glob("*.json")):
+        return 0
+    from app.core.database import SessionLocal
+
+    with SessionLocal() as db:
+        return reconcile_resume_deletions(db)
+
+
 def delete_resume(db: Session, resume_id: int) -> bool:
     """Delete a resume and its file without losing the record on file errors.
 
-    The file is moved aside first. If that fails (for example the file is
-    locked), the database row is kept intact; if the commit fails afterwards,
-    the file is moved back. Only after a successful commit is the file removed.
+    The file is journaled and moved aside first; the database row is deleted
+    only after that. A failed commit restores the file, and any leftover state
+    is reconciled on the next startup or deletion attempt.
     """
+    reconcile_resume_deletions(db)
+
     resume = get_resume(db, resume_id)
     if resume is None:
         return False
 
     file_path = Path(get_file_path(resume.file_path))
-    quarantine: Path | None = None
+    journal: Path | None = None
+    entry: dict | None = None
     if file_path.exists():
-        quarantine = file_path.with_name(f".deleting-{uuid4().hex}-{file_path.name}")
+        directory = _deletion_dir()
+        token = uuid4().hex
+        entry = {
+            "resume_id": resume.id,
+            "stored_path": resume.file_path,
+            "quarantine": f"{token}.bin",
+        }
+        journal = directory / f"{token}.json"
         try:
-            os.replace(file_path, quarantine)
+            _write_journal(journal, entry)
+            original_path = file_path
+            os.replace(original_path, directory / entry["quarantine"])
         except OSError as error:
+            if journal is not None:
+                _remove_journal(journal)
             raise HTTPException(
                 status_code=409,
                 detail="Resume file is in use and could not be deleted; the record was kept",
@@ -82,18 +210,20 @@ def delete_resume(db: Session, resume_id: int) -> bool:
         db.commit()
     except Exception:
         db.rollback()
-        if quarantine is not None and quarantine.exists():
-            try:
-                os.replace(quarantine, file_path)
-            except OSError:
-                pass
+        if entry is not None and journal is not None:
+            if _restore_quarantined(entry):
+                _remove_journal(journal)
         raise
 
-    if quarantine is not None:
-        try:
-            quarantine.unlink()
-        except OSError:
-            pass
+    if entry is not None and journal is not None:
+        quarantine = _deletion_dir() / entry["quarantine"]
+        if quarantine.exists() and not _unlink(quarantine):
+            logger.warning(
+                "resume %s: deletion committed but quarantined file cleanup failed; left for the next attempt",
+                resume_id,
+            )
+        else:
+            _remove_journal(journal)
     return True
 
 

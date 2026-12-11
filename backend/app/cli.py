@@ -121,6 +121,9 @@ def cmd_init(args) -> int:
     from app.core.database import SessionLocal
 
     _run_alembic_upgrade(settings.database_url)
+    from app.services.resume import reconcile_pending_resume_deletions
+
+    reconcile_pending_resume_deletions()
     if settings.sqlite_path is not None:
         print(f"database: {settings.sqlite_path}")
     else:

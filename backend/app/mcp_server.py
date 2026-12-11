@@ -877,6 +877,9 @@ def _ensure_local_database() -> None:
     from app.core.database import engine
 
     if inspect(engine).has_table("application"):
+        from app.services.resume import reconcile_pending_resume_deletions
+
+        reconcile_pending_resume_deletions()
         return
 
     from app.cli import _run_alembic_upgrade
@@ -886,6 +889,9 @@ def _ensure_local_database() -> None:
     _run_alembic_upgrade(settings.database_url)
     with SessionLocal() as db:
         seed_default_platforms(db)
+    from app.services.resume import reconcile_pending_resume_deletions
+
+    reconcile_pending_resume_deletions()
     print("jobappliestracker: initialized local SQLite database", file=sys.stderr)
 
 
