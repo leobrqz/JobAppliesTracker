@@ -89,7 +89,7 @@ jat init                  # creates jobappliestracker.db and seeds default platf
 uvicorn app.main:app --reload
 ```
 
-`backend/.env` is optional: without it the API uses `sqlite:///./jobappliestracker.db`. Copy `.env.example` only to change the database path, storage directory or CORS origins.
+`backend/.env` is optional: without it the API uses `backend/jobappliestracker.db`. Copy `.env.example` only to change the database path, storage directory or CORS origins. The default is resolved from the backend directory, so the web app, the CLI and the MCP server open the same file no matter where they are started.
 
 ### 2. Frontend
 
@@ -116,7 +116,7 @@ Migrations are additive and never drop user data. The `work_mode` column added b
 
 ```bash
 cd backend
-jat db backup --out before-upgrade.db   # optional safety copy of the SQLite file
+jat db backup --out before-upgrade.db   # optional; uses the SQLite backup API (WAL-safe)
 jat init                                # applies pending migrations; safe to rerun
 # or: alembic upgrade head
 ```
@@ -125,7 +125,7 @@ jat init                                # applies pending migrations; safe to re
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./jobappliestracker.db` | SQLite file path or `sqlite:///` URL |
+| `DATABASE_URL` | `backend/jobappliestracker.db` | SQLite file path or `sqlite:///` URL (relative paths resolve from `backend/`) |
 | `STORAGE_DIR` | `./storage` | Uploaded resumes and attachments |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated frontend origins |
 

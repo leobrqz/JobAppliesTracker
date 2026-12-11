@@ -35,6 +35,9 @@ def test_full_cli_flow(cli, sqlite_db: Path):
     assert listing.returncode == 0, listing.stderr
     assert [row["id"] for row in json.loads(listing.stdout)] == [application["id"]]
 
+    by_alias = json.loads(cli("list", "--mode", "remoto", "--json").stdout)
+    assert [row["id"] for row in by_alias] == [application["id"]]
+
     moved = cli("move", str(application["id"]), "interview", "--note", "call booked", "--json")
     assert moved.returncode == 0, moved.stderr
     assert json.loads(moved.stdout)["stage"] == "interview"
@@ -57,6 +60,12 @@ def test_full_cli_flow(cli, sqlite_db: Path):
     edited = cli("edit", str(application["id"]), "--status", "in_progress", "--mode", "hibrido", "--json")
     assert json.loads(edited.stdout)["work_mode"] == "hybrid"
     assert json.loads(edited.stdout)["status"] == "in_progress"
+
+    cleared = cli("edit", str(application["id"]), "--clear-salary", "--json")
+    payload = json.loads(cleared.stdout)
+    assert payload["salary"] is None
+    assert payload["salary_currency"] is None
+    assert payload["pay_period"] is None
 
     exported = sqlite_db.parent / "applications.csv"
     result = cli("export", "--out", str(exported))
@@ -106,6 +115,28 @@ def test_backup_copies_the_database(cli, sqlite_db: Path, tmp_path: Path):
     copied_list = json.loads(cli("--db", str(backup), "list", "--json").stdout)
     assert len(copied_list) == 1
     assert copied_list[0]["company"] == "Initech"
+
+
+def test_backup_includes_rows_still_in_the_wal(cli, sqlite_db: Path, tmp_path: Path):
+    import sqlite3
+
+    # Keep a WAL with an uncheckpointed committed row while the backup runs.
+    connection = sqlite3.connect(sqlite_db)
+    try:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA wal_autocheckpoint=0")
+        connection.execute("INSERT INTO company (name, created_at, updated_at) VALUES ('Walcorp', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+        connection.commit()
+
+        backup = tmp_path / "wal-backup.db"
+        result = cli("db", "backup", "--out", str(backup), "--json")
+        assert result.returncode == 0, result.stderr
+    finally:
+        connection.close()
+
+    with sqlite3.connect(backup) as copied:
+        names = [row[0] for row in copied.execute("SELECT name FROM company")]
+    assert names == ["Walcorp"]
 
 
 def test_init_is_idempotent(cli, sqlite_db: Path):

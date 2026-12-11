@@ -67,6 +67,13 @@ def test_mcp_stdio_tools(sqlite_db: Path):
             )
             assert json.loads(moved.content[0].text)["stage"] == "interview"
 
+            updated = await client.call_tool(
+                "update_application",
+                {"application_id": application["id"], "clear_salary": True},
+            )
+            assert updated.is_error is False, updated.content
+            assert json.loads(updated.content[0].text)["salary"] is None
+
             detail = await client.call_tool("get_application", {"application_id": application["id"]})
             payload = json.loads(detail.content[0].text)
             assert [entry["stage"] for entry in payload["history"]] == ["application", "interview"]

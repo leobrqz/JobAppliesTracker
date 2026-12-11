@@ -1,4 +1,6 @@
-from sqlalchemy import func, text
+from collections import defaultdict
+
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.application import Application
@@ -35,32 +37,43 @@ def get_summary(db: Session) -> DashboardSummary:
     responded = db.query(func.count()).select_from(responded_subquery).scalar() or 0
     response_rate = round((responded / total * 100), 1) if total > 0 else 0.0
 
-    avg_days_rows = db.execute(
-        text(
-            """
-            WITH history_with_next AS (
-                SELECT
-                    h.stage,
-                    EXTRACT(EPOCH FROM (
-                        LEAD(h.date) OVER (PARTITION BY h.application_id ORDER BY h.date) - h.date
-                    )) / 86400.0 AS days_to_next
-                FROM application_history h
-                JOIN application a ON a.id = h.application_id
-                WHERE a.archived_at IS NULL
-            )
-            SELECT stage, AVG(days_to_next) AS avg_days
-            FROM history_with_next
-            WHERE days_to_next IS NOT NULL
-            GROUP BY stage
-            ORDER BY avg_days DESC
-            """
+    # Time between consecutive stages, computed in Python so the query works
+    # identically on SQLite without EXTRACT/date_trunc.
+    history_rows = (
+        db.query(
+            ApplicationHistory.application_id,
+            ApplicationHistory.stage,
+            ApplicationHistory.date,
         )
-    ).fetchall()
+        .join(Application, Application.id == ApplicationHistory.application_id)
+        .filter(Application.archived_at.is_(None))
+        .order_by(ApplicationHistory.application_id, ApplicationHistory.date)
+        .all()
+    )
+    by_application: dict[int, list] = defaultdict(list)
+    for row in history_rows:
+        by_application[row.application_id].append((row.date, row.stage))
 
-    avg_days_per_stage = [
-        StageAvg(stage=row.stage, avg_days=round(float(row.avg_days), 1))
-        for row in avg_days_rows
-    ]
+    totals: dict[str, float] = defaultdict(float)
+    counts: dict[str, int] = defaultdict(int)
+    for entries in by_application.values():
+        entries.sort(key=lambda entry: entry[0])
+        for (date, stage), (next_date, _next_stage) in zip(entries, entries[1:]):
+            days = (next_date - date).total_seconds() / 86400
+            if days < 0:
+                continue
+            totals[stage] += days
+            counts[stage] += 1
+
+    avg_days_per_stage = sorted(
+        (
+            StageAvg(stage=stage, avg_days=round(totals[stage] / counts[stage], 1))
+            for stage in totals
+            if counts[stage] > 0
+        ),
+        key=lambda item: item.avg_days,
+        reverse=True,
+    )
 
     total_offers = (
         db.query(func.count(Application.id))
@@ -118,57 +131,43 @@ def get_recent_applications(db: Session) -> list[RecentApplicationItem]:
 
 
 def get_platform_ranking(db: Session) -> list[PlatformRankingItem]:
-    rows = db.execute(
-        text(
-            """
-            SELECT
-                jp.id,
-                jp.name,
-                COUNT(DISTINCT a.id) AS total,
-                COUNT(DISTINCT CASE WHEN oh.application_id IS NOT NULL THEN a.id END) AS conversions
-            FROM job_platform jp
-            JOIN application a ON a.platform_id = jp.id AND a.archived_at IS NULL
-            LEFT JOIN (
-                SELECT DISTINCT application_id
-                FROM application_history
-                WHERE stage = 'offer'
-            ) oh ON oh.application_id = a.id
-            GROUP BY jp.id, jp.name
-            HAVING COUNT(DISTINCT a.id) > 0
-            ORDER BY
-                CASE WHEN COUNT(DISTINCT a.id) > 0
-                    THEN COUNT(DISTINCT CASE WHEN oh.application_id IS NOT NULL THEN a.id END)::float
-                         / COUNT(DISTINCT a.id) * 100
-                    ELSE 0
-                END DESC
-            """
-        )
-    ).fetchall()
+    totals = (
+        db.query(JobPlatform.id, JobPlatform.name, func.count(Application.id))
+        .join(Application, Application.platform_id == JobPlatform.id)
+        .filter(Application.archived_at.is_(None))
+        .group_by(JobPlatform.id, JobPlatform.name)
+        .all()
+    )
+    offer_rows = (
+        db.query(Application.platform_id, func.count(func.distinct(Application.id)))
+        .join(ApplicationHistory, ApplicationHistory.application_id == Application.id)
+        .filter(Application.archived_at.is_(None), ApplicationHistory.stage == "offer")
+        .group_by(Application.platform_id)
+        .all()
+    )
+    offers = {platform_id: count for platform_id, count in offer_rows}
 
-    return [
+    items = [
         PlatformRankingItem(
-            id=row.id,
-            name=row.name,
-            total=row.total,
-            conversions=row.conversions,
-            conversion_rate=round(row.conversions / row.total * 100, 1) if row.total > 0 else 0.0,
+            id=platform_id,
+            name=name,
+            total=total,
+            conversions=offers.get(platform_id, 0),
+            conversion_rate=round(offers.get(platform_id, 0) / total * 100, 1) if total else 0.0,
         )
-        for row in rows
+        for platform_id, name, total in totals
     ]
+    items.sort(key=lambda item: item.conversion_rate, reverse=True)
+    return items
 
 
 def get_heatmap(db: Session) -> list[HeatmapItem]:
-    rows = db.execute(
-        text(
-            """
-            SELECT
-                TO_CHAR(applied_at, 'YYYY-MM-DD') AS date,
-                COUNT(*) AS count
-            FROM application
-            WHERE archived_at IS NULL
-            GROUP BY TO_CHAR(applied_at, 'YYYY-MM-DD')
-            ORDER BY date
-            """
-        )
-    ).fetchall()
-    return [HeatmapItem(date=row.date, count=row.count) for row in rows]
+    day = func.date(Application.applied_at)
+    rows = (
+        db.query(day.label("date"), func.count(Application.id).label("count"))
+        .filter(Application.archived_at.is_(None))
+        .group_by(day)
+        .order_by(day)
+        .all()
+    )
+    return [HeatmapItem(date=str(row.date), count=row.count) for row in rows]

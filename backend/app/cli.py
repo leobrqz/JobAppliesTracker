@@ -12,7 +12,7 @@ import argparse
 import csv
 import json
 import os
-import shutil
+import sqlite3
 import sys
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -29,10 +29,12 @@ def _normalize_db_argument(value: str) -> str:
     """Turn a file path or sqlite URL into a SQLite URL."""
     raw = value.strip()
     if raw.startswith("sqlite:///"):
-        return raw
-    if "://" in raw:
+        raw = raw[len("sqlite:///"):]
+    elif "://" in raw:
         raise ValueError("the CLI only supports SQLite databases")
-    return f"sqlite:///{raw}"
+    if raw == ":memory:":
+        return "sqlite:///:memory:"
+    return f"sqlite:///{Path(raw).expanduser().resolve().as_posix()}"
 
 
 def _fail(message: str, *, as_json: bool = False, code: int = EXIT_ERROR) -> int:
@@ -203,6 +205,7 @@ def cmd_add(args) -> int:
 
 
 def cmd_list(args) -> int:
+    from app.core.constants import normalize_work_mode
     from app.core.database import SessionLocal
     from app.services.application import get_applications, serialize_application
     from app.services.job_platform import resolve_platform
@@ -217,7 +220,7 @@ def cmd_list(args) -> int:
             stage=_optional_text(args.stage),
             platform_id=platform_id,
             archived=args.archived,
-            work_mode=args.mode,
+            work_mode=normalize_work_mode(args.mode),
             q=args.q,
             limit=args.limit,
         )
@@ -293,7 +296,11 @@ def cmd_edit(args) -> int:
             updates["applied_at"] = _parse_date(args.applied)
         if args.platform is not None:
             updates["platform_id"] = resolve_platform(db, args.platform).id
-        if args.salary is not None:
+        if args.clear_salary:
+            updates["salary"] = None
+            updates["salary_currency"] = None
+            updates["pay_period"] = None
+        elif args.salary is not None:
             salary = _parse_salary(args.salary)
             updates["salary"] = salary
             if salary is not None:
@@ -509,7 +516,10 @@ def cmd_db_backup(args) -> int:
         f"{source.stem}-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}{source.suffix}"
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, destination)
+    # The SQLite backup API reads through the WAL; a plain file copy can miss
+    # committed rows that are still only in the -wal file.
+    with sqlite3.connect(source) as source_connection, sqlite3.connect(destination) as target_connection:
+        source_connection.backup(target_connection)
     if args.json:
         print(json.dumps({"backup": str(destination)}, ensure_ascii=False))
     else:
@@ -587,6 +597,7 @@ def build_parser() -> argparse.ArgumentParser:
     edit.add_argument("--applied")
     edit.add_argument("--platform")
     edit.add_argument("--salary")
+    edit.add_argument("--clear-salary", action="store_true", help="remove salary and its currency/period")
     edit.add_argument("--currency")
     edit.add_argument("--period")
     edit.set_defaults(func=cmd_edit)

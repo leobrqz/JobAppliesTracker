@@ -43,7 +43,8 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    migrated_engine = build_engine(db_url)
+    # Batch table rebuilds must not cascade into child rows; see build_engine.
+    migrated_engine = build_engine(db_url, foreign_keys=False)
     with migrated_engine.connect() as connection:
         context.configure(
             connection=connection,

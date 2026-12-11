@@ -2,21 +2,36 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEFAULT_DATABASE_URL = "sqlite:///./jobappliestracker.db"
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_DATABASE_FILE = BACKEND_DIR / "jobappliestracker.db"
+DEFAULT_DATABASE_URL = f"sqlite:///{DEFAULT_DATABASE_FILE.as_posix()}"
 SUPPORTED_SCHEME = "sqlite:///"
 
 
 def normalize_database_url(url: str) -> str:
-    """Return a SQLite URL from a path or a ``sqlite:///`` URL."""
+    """Return an absolute SQLite URL from a path or ``sqlite:///`` URL.
+
+    Relative paths from the environment or ``.env`` are resolved against the
+    backend directory, so the web UI, the CLI and the MCP server always open
+    the same file regardless of the working directory they were started from.
+    """
     value = url.strip()
-    if value.startswith(SUPPORTED_SCHEME):
-        return value
-    if "://" in value:
+    if "://" in value and not value.startswith(SUPPORTED_SCHEME):
         raise ValueError(
             "JobAppliesTracker uses a local SQLite database; "
             "set DATABASE_URL to a sqlite:/// path"
         )
-    return f"{SUPPORTED_SCHEME}{value}"
+
+    raw = value[len(SUPPORTED_SCHEME):] if value.startswith(SUPPORTED_SCHEME) else value
+    if raw in {"", ":memory:"}:
+        return f"{SUPPORTED_SCHEME}{raw}" if raw else SUPPORTED_SCHEME.rstrip("/")
+    if raw.startswith("file:"):
+        return value
+
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = BACKEND_DIR / path
+    return f"{SUPPORTED_SCHEME}{path.resolve().as_posix()}"
 
 
 class Settings(BaseSettings):
@@ -25,7 +40,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000"
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )

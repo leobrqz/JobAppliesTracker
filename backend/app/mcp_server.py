@@ -194,9 +194,10 @@ def update_application(
     seniority: Annotated[Optional[str], Field(description="Seniority level")] = None,
     application_url: Annotated[Optional[str], Field(description="Job posting URL")] = None,
     platform: Annotated[Optional[str], Field(description="Platform name or id")] = None,
-    salary: Annotated[Optional[float], Field(description="Salary amount; null clears it", ge=0)] = None,
+    salary: Annotated[Optional[float], Field(description="Salary amount", ge=0)] = None,
     salary_currency: Annotated[Optional[str], Field(description="ISO 4217 code")] = None,
     pay_period: Annotated[Optional[str], Field(description="annual, monthly or hourly")] = None,
+    clear_salary: Annotated[bool, Field(description="Remove salary, currency and pay period")] = False,
 ) -> dict:
     """Update fields of an application. Stage changes go through move_application."""
     from app.schemas.application import ApplicationUpdate
@@ -223,7 +224,11 @@ def update_application(
                 updates[key] = value
         if platform is not None:
             updates["platform_id"] = resolve_platform(db, platform).id
-        if salary is not None:
+        if clear_salary:
+            updates["salary"] = None
+            updates["salary_currency"] = None
+            updates["pay_period"] = None
+        elif salary is not None:
             updates["salary"] = salary
             updates["salary_currency"] = salary_currency or application.salary_currency
             updates["pay_period"] = pay_period or application.pay_period

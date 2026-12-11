@@ -53,10 +53,36 @@ def _create(client: TestClient, **overrides) -> dict:
 def test_only_sqlite_urls_are_accepted():
     from app.core.config import normalize_database_url
 
-    assert normalize_database_url("job.db") == "sqlite:///job.db"
-    assert normalize_database_url("sqlite:///job.db") == "sqlite:///job.db"
+    backend_dir = Path(__file__).resolve().parent.parent
+    assert normalize_database_url("job.db") == f"sqlite:///{(backend_dir / 'job.db').as_posix()}"
+    assert normalize_database_url("sqlite:///job.db") == f"sqlite:///{(backend_dir / 'job.db').as_posix()}"
+    assert normalize_database_url(":memory:") == "sqlite:///:memory:"
     with pytest.raises(ValueError):
         normalize_database_url("postgresql://user:pass@localhost/jobtracker")
+
+
+def test_default_database_path_does_not_depend_on_cwd(tmp_path: Path):
+    import os
+    import subprocess
+    import sys
+
+    backend_dir = Path(__file__).resolve().parent.parent
+    environment = {key: value for key, value in os.environ.items() if key != "DATABASE_URL"}
+    environment["PYTHONPATH"] = str(backend_dir)
+    command = [
+        sys.executable,
+        "-c",
+        "from app.core.config import settings; print(settings.sqlite_path)",
+    ]
+
+    outputs = []
+    for cwd in (backend_dir, backend_dir.parent, tmp_path):
+        result = subprocess.run(command, cwd=cwd, env=environment, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        outputs.append(result.stdout.strip())
+
+    assert len(set(outputs)) == 1
+    assert Path(outputs[0]) == backend_dir / "jobappliestracker.db"
 
 
 def test_work_mode_is_normalized_and_returned(client: TestClient):
@@ -103,6 +129,86 @@ def test_meta_endpoint_and_stage_history(client: TestClient):
     stats = client.get("/api/meta/stats").json()
     assert stats["active"] == 1
     assert stats["by_work_mode"]["remote"] == 1
+
+
+def test_company_migration_keeps_history_rows(tmp_path: Path):
+    """The SQLite table rebuild must not cascade-delete stage history."""
+    from alembic import command
+    from alembic.config import Config
+    import sqlalchemy as sa
+
+    backend_dir = Path(__file__).resolve().parent.parent
+    db_path = tmp_path / "children.db"
+    config = Config(str(backend_dir / "alembic.ini"))
+    config.set_main_option("script_location", str(backend_dir / "alembic"))
+    config.attributes["db_url"] = f"sqlite:///{db_path}"
+
+    # add_company (which rebuilds the application table) is the next revision.
+    command.upgrade(config, "c84706b0babd")
+
+    engine = build_engine(f"sqlite:///{db_path}")
+    with engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "INSERT INTO job_platform (id, name, registered_at, manual_resume, created_at, updated_at) "
+                "VALUES (1, 'Direct', CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "INSERT INTO application (id, platform_id, job_title, company, current_stage, status, applied_at, created_at, updated_at) "
+                "VALUES (7, 1, 'Analista', 'Initech', 'interview', 'active', '2026-02-01', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "INSERT INTO application_history (application_id, stage, date, created_at) "
+                "VALUES (7, 'interview', '2026-02-02', CURRENT_TIMESTAMP)"
+            )
+        )
+    command.upgrade(config, "head")
+
+    with engine.connect() as connection:
+        assert connection.execute(sa.text("SELECT COUNT(*) FROM application")).scalar() == 1
+        assert connection.execute(sa.text("SELECT COUNT(*) FROM application_history")).scalar() == 1
+        assert connection.execute(sa.text("SELECT COUNT(*) FROM appointment")).scalar() == 0
+    engine.dispose()
+
+
+def test_dashboard_endpoints_work_on_sqlite(client: TestClient):
+    first = _create(client, company="Acme", status="offered")
+    second = _create(client, company="Globex", job_title="Designer", applied_at="2026-01-10")
+
+    for stage, day in [("screening", "2026-01-08"), ("offer", "2026-01-12")]:
+        response = client.post(
+            f"/api/applications/{first['id']}/history",
+            json={"stage": stage, "date": f"{day}T10:00:00"},
+        )
+        assert response.status_code == 201
+
+    summary = client.get("/api/dashboard/summary")
+    assert summary.status_code == 200, summary.text
+    payload = summary.json()
+    assert payload["total_applications"] == 2
+    assert payload["total_offers"] == 1
+    assert payload["response_rate"] == 50.0
+    avg_days = {item["stage"]: item["avg_days"] for item in payload["avg_days_per_stage"]}
+    assert avg_days["application"] == 3.4
+    assert avg_days["screening"] == 4.0
+
+    ranking = client.get("/api/dashboard/platform-ranking")
+    assert ranking.status_code == 200, ranking.text
+    rows = ranking.json()
+    assert rows[0]["total"] == 2
+    assert rows[0]["conversions"] == 1
+    assert rows[0]["conversion_rate"] == 50.0
+
+    heatmap = client.get("/api/dashboard/heatmap")
+    assert heatmap.status_code == 200, heatmap.text
+    assert heatmap.json() == [
+        {"date": "2026-01-05", "count": 1},
+        {"date": "2026-01-10", "count": 1},
+    ]
 
 
 def test_migration_adds_work_mode_without_losing_rows(tmp_path: Path):
