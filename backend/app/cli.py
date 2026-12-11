@@ -18,9 +18,23 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-EXIT_OK = 0
-EXIT_ERROR = 1
-EXIT_USAGE = 2
+from app import cli_resources
+from app.cli_support import (
+    EXIT_ERROR,
+    EXIT_OK,
+    EXIT_USAGE,
+    fail,
+    optional_text,
+    parse_date,
+    parse_datetime,
+    print_table,
+)
+
+_fail = fail
+_print_table = print_table
+_parse_date = parse_date
+_parse_datetime = parse_datetime
+_optional_text = optional_text
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -35,58 +49,6 @@ def _normalize_db_argument(value: str) -> str:
     if raw == ":memory:":
         return "sqlite:///:memory:"
     return f"sqlite:///{Path(raw).expanduser().resolve().as_posix()}"
-
-
-def _fail(message: str, *, as_json: bool = False, code: int = EXIT_ERROR) -> int:
-    if as_json:
-        print(json.dumps({"ok": False, "error": message}, ensure_ascii=False))
-    else:
-        print(f"error: {message}", file=sys.stderr)
-    return code
-
-
-def _print_table(headers: list[str], rows: list[list[object]]) -> None:
-    if not rows:
-        print("(no records)")
-        return
-    matrix = [[("" if cell is None else str(cell)) for cell in row] for row in rows]
-    widths = [len(header) for header in headers]
-    for row in matrix:
-        widths = [max(width, len(cell)) for width, cell in zip(widths, row)]
-    line = "  ".join(header.ljust(width) for header, width in zip(headers, widths))
-    print(line.rstrip())
-    print("  ".join("-" * width for width in widths))
-    for row in matrix:
-        print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
-
-
-def _parse_date(value: str | None) -> date | None:
-    if not value:
-        return None
-    try:
-        return date.fromisoformat(value.strip())
-    except ValueError:
-        raise ValueError(f"invalid date '{value}': use YYYY-MM-DD")
-
-
-def _parse_datetime(value: str | None, *, fallback: datetime | None = None) -> datetime | None:
-    if not value:
-        return fallback
-    text = value.strip()
-    try:
-        return datetime.fromisoformat(text)
-    except ValueError:
-        parsed_date = _parse_date(text)
-        if parsed_date is not None:
-            return datetime.combine(parsed_date, datetime.min.time())
-        raise ValueError(f"invalid date '{value}': use YYYY-MM-DD or ISO 8601")
-
-
-def _optional_text(value: str | None) -> str | None:
-    if value is None:
-        return None
-    stripped = value.strip()
-    return stripped or None
 
 
 def _parse_salary(value: str | None) -> Decimal | None:
@@ -661,6 +623,7 @@ def build_parser() -> argparse.ArgumentParser:
     backup.add_argument("--out", help="destination file")
     backup.set_defaults(func=cmd_db_backup)
 
+    cli_resources.register(sub, with_common)
     return parser
 
 

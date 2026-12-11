@@ -368,6 +368,499 @@ def delete_application(
         return {"id": application_id, "deleted": True}
 
 
+@mcp.tool()
+@_expected_errors
+def list_companies(
+    search: Annotated[Optional[str], Field(description="Filter by company name")] = None,
+) -> list[dict]:
+    """List companies in the directory."""
+    from app.services.company import get_companies
+
+    with _session() as db:
+        return [
+            {"id": row.id, "name": row.name, "website": row.website, "notes": row.notes}
+            for row in get_companies(db, search=search)
+        ]
+
+
+@mcp.tool()
+@_expected_errors
+def create_company(
+    name: Annotated[str, Field(description="Company name")],
+    website: Annotated[Optional[str], Field(description="Company website")] = None,
+    notes: Annotated[Optional[str], Field(description="Free-form notes")] = None,
+) -> dict:
+    """Create a company and link applications that already used the same name."""
+    from app.schemas.company import CompanyCreate
+    from app.services.company import create_company as create
+
+    with _session() as db:
+        company = create(db, CompanyCreate(name=name.strip(), website=website, notes=notes))
+        return {"id": company.id, "name": company.name, "website": company.website, "notes": company.notes}
+
+
+@mcp.tool()
+@_expected_errors
+def update_company(
+    company_id: Annotated[int, Field(description="Company id", ge=1)],
+    name: Annotated[Optional[str], Field(description="New name")] = None,
+    website: Annotated[Optional[str], Field(description="New website")] = None,
+    notes: Annotated[Optional[str], Field(description="New notes")] = None,
+) -> dict:
+    """Update a company. Renaming keeps linked applications in sync."""
+    from app.schemas.company import CompanyUpdate
+    from app.services.company import update_company as update
+
+    updates = {}
+    if name is not None:
+        updates["name"] = name.strip()
+    if website is not None:
+        updates["website"] = website
+    if notes is not None:
+        updates["notes"] = notes
+    if not updates:
+        raise ValueError("nothing to update")
+    with _session() as db:
+        company = update(db, company_id, CompanyUpdate(**updates))
+        if company is None:
+            raise ValueError(f"company {company_id} not found")
+        return {"id": company.id, "name": company.name, "website": company.website, "notes": company.notes}
+
+
+@mcp.tool()
+@_expected_errors
+def delete_company(
+    company_id: Annotated[int, Field(description="Company id", ge=1)],
+    confirm: Annotated[bool, Field(description="Must be true")] = False,
+) -> dict:
+    """Delete a company. Its applications keep their free-text company name."""
+    from app.services.company import delete_company as delete
+
+    if not confirm:
+        raise ValueError("pass confirm=true to delete")
+    with _session() as db:
+        if not delete(db, company_id):
+            raise ValueError(f"company {company_id} not found")
+        return {"id": company_id, "deleted": True}
+
+
+@mcp.tool()
+@_expected_errors
+def create_platform(
+    name: Annotated[str, Field(description="Platform name")],
+    base_url: Annotated[Optional[str], Field(description="Platform base URL")] = None,
+    applications_url: Annotated[Optional[str], Field(description="Applications page URL")] = None,
+    icon: Annotated[Optional[str], Field(description="Icon URL")] = None,
+    manual_resume: Annotated[bool, Field(description="Resume is filled manually on the platform")] = False,
+) -> dict:
+    """Create a job platform."""
+    from app.core import utcnow
+    from app.schemas.job_platform import JobPlatformCreate
+    from app.services.job_platform import create_job_platform
+
+    with _session() as db:
+        platform = create_job_platform(
+            db,
+            JobPlatformCreate(
+                name=name.strip(),
+                icon=icon,
+                base_url=base_url,
+                applications_url=applications_url,
+                registered_at=utcnow(),
+                manual_resume=manual_resume,
+            ),
+        )
+        return {
+            "id": platform.id,
+            "name": platform.name,
+            "base_url": platform.base_url,
+            "applications_url": platform.applications_url,
+            "manual_resume": platform.manual_resume,
+        }
+
+
+@mcp.tool()
+@_expected_errors
+def update_platform(
+    platform_id: Annotated[int, Field(description="Platform id", ge=1)],
+    name: Annotated[Optional[str], Field(description="New name")] = None,
+    base_url: Annotated[Optional[str], Field(description="New base URL")] = None,
+    applications_url: Annotated[Optional[str], Field(description="New applications URL")] = None,
+    icon: Annotated[Optional[str], Field(description="New icon URL")] = None,
+    manual_resume: Annotated[Optional[bool], Field(description="Manual resume flag")] = None,
+) -> dict:
+    """Update a job platform."""
+    from app.schemas.job_platform import JobPlatformUpdate
+    from app.services.job_platform import update_job_platform
+
+    updates = {}
+    if name is not None:
+        updates["name"] = name.strip()
+    if base_url is not None:
+        updates["base_url"] = base_url
+    if applications_url is not None:
+        updates["applications_url"] = applications_url
+    if icon is not None:
+        updates["icon"] = icon
+    if manual_resume is not None:
+        updates["manual_resume"] = manual_resume
+    if not updates:
+        raise ValueError("nothing to update")
+    with _session() as db:
+        platform = update_job_platform(db, platform_id, JobPlatformUpdate(**updates))
+        if platform is None:
+            raise ValueError(f"platform {platform_id} not found")
+        return {
+            "id": platform.id,
+            "name": platform.name,
+            "base_url": platform.base_url,
+            "applications_url": platform.applications_url,
+            "manual_resume": platform.manual_resume,
+        }
+
+
+@mcp.tool()
+@_expected_errors
+def delete_platform(
+    platform_id: Annotated[int, Field(description="Platform id", ge=1)],
+    confirm: Annotated[bool, Field(description="Must be true")] = False,
+) -> dict:
+    """Delete an unused platform. Platforms with applications cannot be deleted."""
+    from app.services.job_platform import delete_job_platform
+
+    if not confirm:
+        raise ValueError("pass confirm=true to delete")
+    with _session() as db:
+        if not delete_job_platform(db, platform_id):
+            raise ValueError(f"platform {platform_id} not found")
+        return {"id": platform_id, "deleted": True}
+
+
+def _appointment_dict(appointment) -> dict:
+    return {
+        "id": appointment.id,
+        "application_id": appointment.application_id,
+        "title": appointment.title,
+        "type": appointment.type,
+        "platform": appointment.platform,
+        "meeting_url": appointment.meeting_url,
+        "starts_at": appointment.starts_at.isoformat(),
+        "ends_at": appointment.ends_at.isoformat() if appointment.ends_at else None,
+        "notes": appointment.notes,
+    }
+
+
+def _check_application(db, application_id: Optional[int]) -> None:
+    if application_id is None:
+        return
+    from app.services.application import get_application
+
+    if get_application(db, application_id) is None:
+        raise ValueError(f"application {application_id} not found")
+
+
+@mcp.tool()
+@_expected_errors
+def list_appointments(
+    application_id: Annotated[Optional[int], Field(description="Only this application")] = None,
+    start: Annotated[Optional[str], Field(description="From this ISO date/time")] = None,
+    end: Annotated[Optional[str], Field(description="Up to this ISO date/time")] = None,
+) -> list[dict]:
+    """List interviews and other appointments in chronological order."""
+    from app.services.appointment import get_appointments
+
+    start_at = datetime.fromisoformat(start) if start else None
+    end_at = datetime.fromisoformat(end) if end else None
+    with _session() as db:
+        return [
+            _appointment_dict(row)
+            for row in get_appointments(db, application_id=application_id, start=start_at, end=end_at)
+        ]
+
+
+@mcp.tool()
+@_expected_errors
+def create_appointment(
+    title: Annotated[str, Field(description="Appointment title")],
+    type: Annotated[str, Field(description="interview, assessment, project, meeting or other")],
+    starts_at: Annotated[str, Field(description="Start date/time, ISO 8601")],
+    application_id: Annotated[Optional[int], Field(description="Linked application")] = None,
+    ends_at: Annotated[Optional[str], Field(description="End date/time, ISO 8601")] = None,
+    platform: Annotated[Optional[str], Field(description="Where it happens")] = None,
+    meeting_url: Annotated[Optional[str], Field(description="Meeting URL")] = None,
+    notes: Annotated[Optional[str], Field(description="Notes")] = None,
+) -> dict:
+    """Schedule an interview or another appointment."""
+    from app.schemas.appointment import AppointmentCreate
+    from app.services.appointment import create_appointment as create
+
+    data = AppointmentCreate(
+        application_id=application_id,
+        title=title.strip(),
+        type=type,
+        starts_at=datetime.fromisoformat(starts_at),
+        ends_at=datetime.fromisoformat(ends_at) if ends_at else None,
+        platform=platform,
+        meeting_url=meeting_url,
+        notes=notes,
+    )
+    with _session() as db:
+        _check_application(db, data.application_id)
+        return _appointment_dict(create(db, data))
+
+
+@mcp.tool()
+@_expected_errors
+def update_appointment(
+    appointment_id: Annotated[int, Field(description="Appointment id", ge=1)],
+    title: Annotated[Optional[str], Field(description="New title")] = None,
+    type: Annotated[Optional[str], Field(description="New type")] = None,
+    starts_at: Annotated[Optional[str], Field(description="New start, ISO 8601")] = None,
+    ends_at: Annotated[Optional[str], Field(description="New end, ISO 8601")] = None,
+    application_id: Annotated[Optional[int], Field(description="New linked application")] = None,
+    clear_application: Annotated[bool, Field(description="Remove the application link")] = False,
+    platform: Annotated[Optional[str], Field(description="New platform")] = None,
+    meeting_url: Annotated[Optional[str], Field(description="New meeting URL")] = None,
+    notes: Annotated[Optional[str], Field(description="New notes")] = None,
+) -> dict:
+    """Update an appointment, including moving it to another application."""
+    from app.schemas.appointment import AppointmentUpdate
+    from app.services.appointment import update_appointment as update
+
+    updates = {}
+    if title is not None:
+        updates["title"] = title.strip()
+    if type is not None:
+        updates["type"] = type
+    if starts_at is not None:
+        updates["starts_at"] = datetime.fromisoformat(starts_at)
+    if ends_at is not None:
+        updates["ends_at"] = datetime.fromisoformat(ends_at)
+    if platform is not None:
+        updates["platform"] = platform
+    if meeting_url is not None:
+        updates["meeting_url"] = meeting_url
+    if notes is not None:
+        updates["notes"] = notes
+    if clear_application:
+        updates["application_id"] = None
+    elif application_id is not None:
+        updates["application_id"] = application_id
+    if not updates:
+        raise ValueError("nothing to update")
+    with _session() as db:
+        _check_application(db, updates.get("application_id"))
+        appointment = update(db, appointment_id, AppointmentUpdate(**updates))
+        if appointment is None:
+            raise ValueError(f"appointment {appointment_id} not found")
+        return _appointment_dict(appointment)
+
+
+@mcp.tool()
+@_expected_errors
+def delete_appointment(
+    appointment_id: Annotated[int, Field(description="Appointment id", ge=1)],
+    confirm: Annotated[bool, Field(description="Must be true")] = False,
+) -> dict:
+    """Delete an appointment."""
+    from app.services.appointment import delete_appointment as delete
+
+    if not confirm:
+        raise ValueError("pass confirm=true to delete")
+    with _session() as db:
+        if not delete(db, appointment_id):
+            raise ValueError(f"appointment {appointment_id} not found")
+        return {"id": appointment_id, "deleted": True}
+
+
+def _resume_dict(resume) -> dict:
+    return {
+        "id": resume.id,
+        "name": resume.name,
+        "description": resume.description,
+        "archived_at": resume.archived_at.isoformat() if resume.archived_at else None,
+        "created_at": resume.created_at.isoformat(),
+        "updated_at": resume.updated_at.isoformat(),
+    }
+
+
+@mcp.tool()
+@_expected_errors
+def list_resumes(
+    archived: Annotated[bool, Field(description="List archived resumes")] = False,
+) -> list[dict]:
+    """List stored resumes (metadata only; file paths are never exposed)."""
+    from app.services.resume import get_resumes
+
+    with _session() as db:
+        return [_resume_dict(resume) for resume in get_resumes(db, archived=archived)]
+
+
+@mcp.tool()
+@_expected_errors
+def create_resume(
+    name: Annotated[str, Field(description="Resume name")],
+    content_base64: Annotated[str, Field(description="PDF file content, base64 encoded")],
+    description: Annotated[Optional[str], Field(description="Optional description")] = None,
+) -> dict:
+    """Upload a resume from base64 content (max 10 MB)."""
+    import base64
+
+    from app.schemas.resume import ResumeCreate
+    from app.services.resume import upload_resume
+
+    if not name.strip():
+        raise ValueError("name is required")
+    try:
+        data = base64.b64decode(content_base64, validate=True)
+    except Exception as error:  # noqa: BLE001 - report a readable tool error
+        raise ValueError(f"content_base64 is not valid base64: {error}") from error
+    if not data:
+        raise ValueError("resume content is empty")
+    if len(data) > 10 * 1024 * 1024:
+        raise ValueError("resume content exceeds 10 MB")
+    ResumeCreate(name=name.strip(), description=description)
+    with _session() as db:
+        return _resume_dict(upload_resume(db, name=name.strip(), description=description, data=data))
+
+
+@mcp.tool()
+@_expected_errors
+def update_resume(
+    resume_id: Annotated[int, Field(description="Resume id", ge=1)],
+    name: Annotated[Optional[str], Field(description="New name")] = None,
+    description: Annotated[Optional[str], Field(description="New description")] = None,
+) -> dict:
+    """Rename or describe a resume."""
+    from app.schemas.resume import ResumeUpdate
+    from app.services.resume import update_resume as update
+
+    updates = {}
+    if name is not None:
+        updates["name"] = name.strip()
+    if description is not None:
+        updates["description"] = description
+    if not updates:
+        raise ValueError("nothing to update")
+    with _session() as db:
+        resume = update(db, resume_id, ResumeUpdate(**updates))
+        if resume is None:
+            raise ValueError(f"resume {resume_id} not found")
+        return _resume_dict(resume)
+
+
+@mcp.tool()
+@_expected_errors
+def archive_resume(
+    resume_id: Annotated[int, Field(description="Resume id", ge=1)],
+) -> dict:
+    """Archive a resume without deleting its file."""
+    from app.services.resume import archive_resume as archive
+
+    with _session() as db:
+        if archive(db, resume_id) is None:
+            raise ValueError(f"resume {resume_id} not found")
+        return {"id": resume_id, "archived": True}
+
+
+@mcp.tool()
+@_expected_errors
+def restore_resume(
+    resume_id: Annotated[int, Field(description="Resume id", ge=1)],
+) -> dict:
+    """Restore an archived resume."""
+    from app.services.resume import restore_resume as restore
+
+    with _session() as db:
+        if restore(db, resume_id) is None:
+            raise ValueError(f"resume {resume_id} not found")
+        return {"id": resume_id, "archived": False}
+
+
+@mcp.tool()
+@_expected_errors
+def delete_resume(
+    resume_id: Annotated[int, Field(description="Resume id", ge=1)],
+    confirm: Annotated[bool, Field(description="Must be true")] = False,
+) -> dict:
+    """Delete a resume and its stored file."""
+    from app.services.resume import delete_resume as delete
+
+    if not confirm:
+        raise ValueError("pass confirm=true to delete")
+    with _session() as db:
+        if not delete(db, resume_id):
+            raise ValueError(f"resume {resume_id} not found")
+        return {"id": resume_id, "deleted": True}
+
+
+def _history_dict(entry) -> dict:
+    return {
+        "id": entry.id,
+        "application_id": entry.application_id,
+        "stage": entry.stage,
+        "date": entry.date.isoformat(),
+        "notes": entry.notes,
+    }
+
+
+@mcp.tool()
+@_expected_errors
+def list_application_history(
+    application_id: Annotated[int, Field(description="Application id", ge=1)],
+) -> list[dict]:
+    """List an application's stage history, oldest first."""
+    from app.services.application_history import get_history
+
+    with _session() as db:
+        _require_application(db, application_id)
+        return [_history_dict(entry) for entry in get_history(db, application_id)]
+
+
+@mcp.tool()
+@_expected_errors
+def update_application_history(
+    application_id: Annotated[int, Field(description="Application id", ge=1)],
+    history_id: Annotated[int, Field(description="History entry id", ge=1)],
+    stage: Annotated[Optional[str], Field(description="New stage")] = None,
+    date: Annotated[Optional[str], Field(description="New date/time, ISO 8601")] = None,
+    notes: Annotated[Optional[str], Field(description="New notes")] = None,
+) -> dict:
+    """Edit one stage history entry; the application stage follows the latest entry."""
+    from app.schemas.application_history import ApplicationHistoryUpdate
+    from app.services.application_history import update_history_entry
+
+    updates = {}
+    if stage is not None:
+        updates["stage"] = stage
+    if date is not None:
+        updates["date"] = datetime.fromisoformat(date)
+    if notes is not None:
+        updates["notes"] = notes
+    if not updates:
+        raise ValueError("nothing to update")
+    with _session() as db:
+        entry = update_history_entry(db, application_id, history_id, ApplicationHistoryUpdate(**updates))
+        return _history_dict(entry)
+
+
+@mcp.tool()
+@_expected_errors
+def delete_application_history(
+    application_id: Annotated[int, Field(description="Application id", ge=1)],
+    history_id: Annotated[int, Field(description="History entry id", ge=1)],
+    confirm: Annotated[bool, Field(description="Must be true")] = False,
+) -> dict:
+    """Delete one stage history entry (the last remaining entry cannot be removed)."""
+    from app.services.application_history import delete_history_entry
+
+    if not confirm:
+        raise ValueError("pass confirm=true to delete")
+    with _session() as db:
+        delete_history_entry(db, application_id, history_id)
+        return {"application_id": application_id, "history_id": history_id, "deleted": True}
+
+
 def _ensure_local_database() -> None:
     """Create and seed the SQLite database on first run.
 

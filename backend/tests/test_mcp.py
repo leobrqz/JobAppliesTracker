@@ -67,6 +67,112 @@ def test_mcp_rejected_writes_create_nothing(sqlite_db: Path):
     assert "Acme" in names
 
 
+def _mcp_payload(result):
+    assert result.is_error is False, result.content
+    return json.loads(result.content[0].text)
+
+
+def _mcp_list(result):
+    assert result.is_error is False, result.content
+    return result.structured_content["result"]
+
+
+def test_mcp_resource_tools(sqlite_db: Path):
+    import base64
+
+    async def scenario():
+        async with Client(_stdio(sqlite_db)) as client:
+            tools = {tool.name for tool in (await client.list_tools()).tools}
+            assert {
+                "list_companies", "create_company", "update_company", "delete_company",
+                "create_platform", "update_platform", "delete_platform",
+                "list_appointments", "create_appointment", "update_appointment", "delete_appointment",
+                "list_application_history", "update_application_history", "delete_application_history",
+                "list_resumes", "create_resume", "update_resume", "archive_resume", "restore_resume", "delete_resume",
+            } <= tools
+
+            company = _mcp_payload(await client.call_tool("create_company", {"name": "Umbrella"}))
+            company = _mcp_payload(
+                await client.call_tool("update_company", {"company_id": company["id"], "name": "Umbrella Corp"})
+            )
+            assert company["name"] == "Umbrella Corp"
+
+            platform = _mcp_payload(await client.call_tool("create_platform", {"name": "ExtraBoard"}))
+            platform = _mcp_payload(
+                await client.call_tool("update_platform", {"platform_id": platform["id"], "name": "Extra"})
+            )
+            assert platform["name"] == "Extra"
+
+            application = _mcp_payload(
+                await client.call_tool("create_application", {"role": "Developer", "company": "Umbrella Corp"})
+            )
+            _mcp_payload(await client.call_tool("move_application", {"application_id": application["id"], "stage": "interview"}))
+            history = _mcp_list(await client.call_tool("list_application_history", {"application_id": application["id"]}))
+            assert [entry["stage"] for entry in history] == ["application", "interview"]
+            updated_history = _mcp_payload(
+                await client.call_tool(
+                    "update_application_history",
+                    {"application_id": application["id"], "history_id": history[0]["id"], "notes": "edited"},
+                )
+            )
+            assert updated_history["notes"] == "edited"
+            _mcp_payload(
+                await client.call_tool(
+                    "delete_application_history",
+                    {"application_id": application["id"], "history_id": history[0]["id"], "confirm": True},
+                )
+            )
+            assert len(_mcp_list(await client.call_tool("list_application_history", {"application_id": application["id"]}))) == 1
+
+            appointment = _mcp_payload(
+                await client.call_tool(
+                    "create_appointment",
+                    {
+                        "title": "Technical interview",
+                        "type": "interview",
+                        "starts_at": "2026-12-20T10:00:00",
+                        "application_id": application["id"],
+                    },
+                )
+            )
+            assert appointment["application_id"] == application["id"]
+            assert [row["title"] for row in _mcp_list(await client.call_tool("list_appointments", {}))] == [
+                "Technical interview"
+            ]
+            appointment = _mcp_payload(
+                await client.call_tool(
+                    "update_appointment",
+                    {"appointment_id": appointment["id"], "clear_application": True, "notes": "rescheduled"},
+                )
+            )
+            assert appointment["application_id"] is None
+
+            resume = _mcp_payload(
+                await client.call_tool(
+                    "create_resume",
+                    {"name": "Main CV", "content_base64": base64.b64encode(b"%PDF fictional").decode()},
+                )
+            )
+            assert "file_path" not in resume
+            assert [row["name"] for row in _mcp_list(await client.call_tool("list_resumes", {}))] == ["Main CV"]
+            _mcp_payload(await client.call_tool("update_resume", {"resume_id": resume["id"], "description": "Updated"}))
+            _mcp_payload(await client.call_tool("archive_resume", {"resume_id": resume["id"]}))
+            assert _mcp_list(await client.call_tool("list_resumes", {"archived": True}))[0]["archived_at"] is not None
+            _mcp_payload(await client.call_tool("restore_resume", {"resume_id": resume["id"]}))
+
+            unconfirmed = await client.call_tool("delete_resume", {"resume_id": resume["id"]})
+            assert unconfirmed.is_error is True
+            _mcp_payload(await client.call_tool("delete_resume", {"resume_id": resume["id"], "confirm": True}))
+            assert _mcp_list(await client.call_tool("list_resumes", {})) == []
+
+            _mcp_payload(await client.call_tool("delete_appointment", {"appointment_id": appointment["id"], "confirm": True}))
+            _mcp_payload(await client.call_tool("delete_company", {"company_id": company["id"], "confirm": True}))
+            _mcp_payload(await client.call_tool("delete_platform", {"platform_id": platform["id"], "confirm": True}))
+            assert _mcp_list(await client.call_tool("list_companies", {})) == []
+
+    asyncio.run(scenario())
+
+
 def test_mcp_stdio_tools(sqlite_db: Path):
     async def scenario():
         async with Client(_stdio(sqlite_db)) as client:

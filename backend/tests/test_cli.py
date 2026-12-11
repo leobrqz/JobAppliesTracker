@@ -178,6 +178,75 @@ def test_rejected_edit_leaves_no_company(cli, sqlite_db: Path):
         assert company == "Acme"
 
 
+def test_cli_manages_companies_platforms_appointments_and_resumes(cli, sqlite_db: Path, tmp_path: Path):
+    company = json.loads(cli("company-add", "--name", "Umbrella", "--website", "https://umbrella.test", "--json").stdout)
+    assert company["name"] == "Umbrella"
+    edited = json.loads(cli("company-edit", str(company["id"]), "--name", "Umbrella Corp", "--json").stdout)
+    assert edited["name"] == "Umbrella Corp"
+    assert [row["name"] for row in json.loads(cli("companies", "--json").stdout)] == ["Umbrella Corp"]
+
+    platform = json.loads(cli("platform-add", "--name", "ExtraBoard", "--base-url", "https://extra.test", "--json").stdout)
+    platform = json.loads(cli("platform-edit", str(platform["id"]), "--name", "Extra", "--manual-resume", "--json").stdout)
+    assert platform["name"] == "Extra"
+
+    cli("add", "--role", "Developer", "--company", "Umbrella Corp")
+    application_id = json.loads(cli("list", "--json").stdout)[0]["id"]
+    appointment = json.loads(
+        cli(
+            "appointment-add",
+            "--title",
+            "Technical interview",
+            "--type",
+            "interview",
+            "--starts-at",
+            "2026-12-20T10:00:00",
+            "--application-id",
+            str(application_id),
+            "--json",
+        ).stdout
+    )
+    assert appointment["application_id"] == application_id
+    listed = json.loads(cli("appointments", "--json").stdout)
+    assert [row["title"] for row in listed] == ["Technical interview"]
+    edited_appointment = json.loads(
+        cli("appointment-edit", str(appointment["id"]), "--clear-application", "--notes", "rescheduled", "--json").stdout
+    )
+    assert edited_appointment["application_id"] is None
+    assert edited_appointment["notes"] == "rescheduled"
+
+    cli("move", str(application_id), "interview", "--note", "scheduled")
+    history = json.loads(cli("history", str(application_id), "--json").stdout)
+    assert [entry["stage"] for entry in history] == ["application", "interview"]
+    edited_history = json.loads(
+        cli("history-edit", str(application_id), str(history[0]["id"]), "--notes", "edited", "--json").stdout
+    )
+    assert edited_history["notes"] == "edited"
+    cli("history-rm", str(application_id), str(history[0]["id"]), "--yes")
+    assert len(json.loads(cli("history", str(application_id), "--json").stdout)) == 1
+
+    resume_file = tmp_path / "cv.pdf"
+    resume_file.write_bytes(b"%PDF fictional")
+    resume = json.loads(cli("resume-add", "--name", "Main CV", "--file", str(resume_file), "--json").stdout)
+    assert "file_path" not in resume
+    assert json.loads(cli("resumes", "--json").stdout)[0]["name"] == "Main CV"
+    downloaded = tmp_path / "downloaded.pdf"
+    cli("resume-download", str(resume["id"]), "--out", str(downloaded), "--json")
+    assert downloaded.read_bytes() == b"%PDF fictional"
+    cli("resume-archive", str(resume["id"]), "--json")
+    assert json.loads(cli("resumes", "--archived", "--json").stdout)[0]["archived_at"] is not None
+    cli("resume-restore", str(resume["id"]), "--json")
+    cli("resume-edit", str(resume["id"]), "--description", "Updated", "--json")
+    cli("resume-rm", str(resume["id"]), "--yes")
+    assert json.loads(cli("resumes", "--json").stdout) == []
+
+    cli("appointment-rm", str(appointment["id"]), "--yes")
+    assert json.loads(cli("appointments", "--json").stdout) == []
+    cli("company-rm", str(company["id"]), "--yes")
+    assert json.loads(cli("companies", "--json").stdout) == []
+    cli("platform-rm", str(platform["id"]), "--yes")
+    assert platform["id"] not in {row["id"] for row in json.loads(cli("platforms", "--json").stdout)}
+
+
 def test_init_is_idempotent(cli, sqlite_db: Path):
     import sqlite3
 

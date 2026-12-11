@@ -60,6 +60,11 @@ jat list --q acme --status active
 jat move 1 interview --note "Technical interview booked"
 jat platforms
 jat stages
+jat companies
+jat company-add --name "Acme" --website https://acme.test
+jat appointment-add --title "Technical interview" --type interview   --starts-at 2026-12-20T10:00:00 --application-id 1
+jat resumes
+jat resume-add --name "Main CV" --file ./cv.pdf
 jat export --out applications.csv
 ```
 
@@ -69,7 +74,11 @@ Same validation, salary rules, company linking and stage history as the web app.
 
 A native MCP server exposes the same operations to AI hosts:
 
-`search_applications`, `get_application`, `create_application`, `update_application`, `move_application`, `list_platforms`, `list_stages`, `application_stats`, `archive_application`, `restore_application`, `delete_application`.
+Applications: `search_applications`, `get_application`, `create_application`, `update_application`, `move_application`, `archive_application`, `restore_application`, `delete_application`, `list_stages`, `application_stats`, `list_application_history`, `update_application_history`, `delete_application_history`.
+Companies: `list_companies`, `create_company`, `update_company`, `delete_company`.
+Platforms: `list_platforms`, `create_platform`, `update_platform`, `delete_platform`.
+Appointments: `list_appointments`, `create_appointment`, `update_appointment`, `delete_appointment`.
+Resumes: `list_resumes`, `create_resume` (base64, max 10 MB), `update_resume`, `archive_resume`, `restore_resume`, `delete_resume` (file paths are never exposed; binary download stays in the CLI).
 
 Point your host at `backend/mcp.example.json` (adjust the paths) or run `python -m app.mcp_server` from `backend`. On first run it creates and seeds the local SQLite database, so no separate setup step is needed. The tool errors are written for the model to read and correct, and `delete_application` requires `confirm=true`.
 
