@@ -327,8 +327,37 @@ def delete_application(
         return {"id": application_id, "deleted": True}
 
 
+def _ensure_local_database() -> None:
+    """Create and seed the SQLite database on first run.
+
+    Hosts launch the server without a setup step, so a missing local database
+    is initialized in place. PostgreSQL installations keep the explicit
+    ``alembic upgrade head`` flow and are never touched here.
+    """
+    from sqlalchemy import inspect
+
+    from app.core.config import settings
+
+    if not settings.is_sqlite:
+        return
+    from app.core.database import engine
+
+    if inspect(engine).has_table("application"):
+        return
+
+    from app.cli import _run_alembic_upgrade
+    from app.core.database import SessionLocal
+    from app.services.job_platform import seed_default_platforms
+
+    _run_alembic_upgrade(settings.database_url)
+    with SessionLocal() as db:
+        seed_default_platforms(db)
+    print("jobappliestracker: initialized local SQLite database", file=sys.stderr)
+
+
 def main() -> None:
     """Console entry point (``jat-mcp``). stdio is the default transport."""
+    _ensure_local_database()
     mcp.run()
 
 

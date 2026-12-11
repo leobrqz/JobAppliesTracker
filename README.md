@@ -70,7 +70,7 @@ A native MCP server exposes the same operations to AI hosts:
 
 `search_applications`, `get_application`, `create_application`, `update_application`, `move_application`, `list_stages`, `application_stats`, `archive_application`, `restore_application`, `delete_application`.
 
-Point your host at `backend/mcp.example.json` (adjust the paths) or run `python -m app.mcp_server` from `backend`. The tool errors are written for the model to read and correct, and `delete_application` requires `confirm=true`.
+Point your host at `backend/mcp.example.json` (adjust the paths) or run `python -m app.mcp_server` from `backend`. On first run it creates and seeds the local SQLite database, so no separate setup step is needed. The tool errors are written for the model to read and correct, and `delete_application` requires `confirm=true`.
 
 ## Setup (local SQLite, no Docker)
 
