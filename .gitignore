@@ -35,3 +35,6 @@ frontend/.e2e/
 frontend/test-results/
 frontend/playwright-report/
 frontend/e2e/artifacts/
+
+# Next.js dev-generated agent instructions
+frontend/apps/web/AGENTS.md

@@ -86,7 +86,7 @@ Point your host at `backend/mcp.example.json` (adjust the paths) or run `python 
 
 **Prerequisites:** Python 3.11+ and Node 20+ with pnpm. No Docker, no database server.
 
-### 1. Backend
+### 1. Install dependencies (once)
 
 ```bash
 cd backend
@@ -94,23 +94,51 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e .          # optional: puts jat and jat-mcp on PATH
-jat init                  # creates jobappliestracker.db and seeds default platforms
-uvicorn app.main:app --reload
+cd ../frontend
+pnpm install
+cd ..
 ```
 
-`backend/.env` is optional: without it the API uses `backend/jobappliestracker.db`. Copy `.env.example` only to change the database path, storage directory or CORS origins. The default is resolved from the backend directory, so the web app, the CLI and the MCP server open the same file no matter where they are started.
+### 2. Start everything
 
-### 2. Frontend
+From the repository root:
 
 ```bash
+npm run dev
+```
+
+That single command:
+
+- checks the Python interpreter, the installed backend packages and the frontend dependencies, with an actionable message when something is missing;
+- creates `backend/jobappliestracker.db` when needed, applies pending Alembic migrations and seeds the default platforms (`jat init`); existing data is never deleted;
+- starts FastAPI on <http://localhost:8000> and Next.js on <http://localhost:3000>;
+- waits until both are responding, and stops only those two processes when you press Ctrl+C (or when one of them fails).
+
+Open <http://localhost:3000>. `NEXT_PUBLIC_API_URL` defaults to the backend URL. To use other ports (for example when the defaults are busy):
+
+```bash
+BACKEND_PORT=8010 FRONTEND_PORT=3010 npm run dev
+```
+
+PowerShell: `$env:BACKEND_PORT=8010; $env:FRONTEND_PORT=3010; npm run dev`.
+
+`backend/.env` is optional: without it the API uses `backend/jobappliestracker.db`. Copy `.env.example` only to change the database path, storage directory or CORS origins. The dev runner adds the frontend URL to the allowed CORS origins. The default is resolved from the backend directory, so the web app, the CLI and the MCP server open the same file no matter where they are started.
+
+### 3. Run services manually (optional)
+
+```bash
+# Terminal 1
+cd backend
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+jat init
+uvicorn app.main:app --reload
+
+# Terminal 2
 cd frontend
-pnpm install
 pnpm dev
 ```
 
-Open <http://localhost:3000>. `NEXT_PUBLIC_API_URL` defaults to `http://localhost:8000`.
-
-### 3. Tests
+### 4. Tests
 
 ```bash
 cd backend && pip install -r requirements-dev.txt && pytest
