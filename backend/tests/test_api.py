@@ -242,6 +242,32 @@ def test_uploads_resolve_storage_from_backend_not_cwd(client: TestClient, tmp_pa
         shutil.rmtree(storage_dir, ignore_errors=True)
 
 
+def test_absolute_storage_with_dotdot_still_serves_uploads(client: TestClient, tmp_path: Path, monkeypatch):
+    import shutil
+
+    from app.core.config import settings
+
+    # Absolute path containing ".."; the canonical directory is tmp_path/storage.
+    storage_dir = tmp_path / "nested" / ".." / "storage-absolute"
+    canonical = (tmp_path / "storage-absolute").resolve()
+    monkeypatch.setattr(settings, "STORAGE_DIR", str(storage_dir))
+    try:
+        upload = client.post(
+            "/api/resumes/",
+            data={"name": "Absolute CV"},
+            files={"file": ("cv.pdf", b"%PDF absolute", "application/pdf")},
+        )
+        assert upload.status_code == 201, upload.text
+        resume = upload.json()
+        assert any(path.is_file() for path in canonical.rglob("*"))
+
+        download = client.get(f"/api/resumes/{resume['id']}/download")
+        assert download.status_code == 200, download.text
+        assert download.content == b"%PDF absolute"
+    finally:
+        shutil.rmtree(canonical, ignore_errors=True)
+
+
 def test_migration_adds_work_mode_without_losing_rows(tmp_path: Path):
     """An existing database upgrades in place and keeps every application."""
     import subprocess
