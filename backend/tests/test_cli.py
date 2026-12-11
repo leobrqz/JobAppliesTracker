@@ -139,6 +139,45 @@ def test_backup_includes_rows_still_in_the_wal(cli, sqlite_db: Path, tmp_path: P
     assert names == ["Walcorp"]
 
 
+def test_rejected_create_leaves_no_company_or_platform(cli, sqlite_db: Path):
+    import sqlite3
+
+    result = cli(
+        "add",
+        "--role",
+        "Backend Developer",
+        "--company",
+        "PartialCo",
+        "--platform",
+        "PartialBoard",
+        "--salary",
+        "100",
+    )
+    assert result.returncode == 1
+    assert "salary_currency" in result.stderr
+
+    with sqlite3.connect(sqlite_db) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM company WHERE name = 'PartialCo'").fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM job_platform WHERE name = 'PartialBoard'").fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM application").fetchone()[0] == 0
+
+
+def test_rejected_edit_leaves_no_company(cli, sqlite_db: Path):
+    import sqlite3
+
+    cli("add", "--role", "Analista", "--company", "Acme")
+    application_id = json.loads(cli("list", "--json").stdout)[0]["id"]
+
+    result = cli("edit", str(application_id), "--company", "PartialEditCo", "--mode", "baguncado")
+    assert result.returncode == 1
+    assert "work_mode" in result.stderr
+
+    with sqlite3.connect(sqlite_db) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM company WHERE name = 'PartialEditCo'").fetchone()[0] == 0
+        company = connection.execute("SELECT company FROM application WHERE id = ?", (application_id,)).fetchone()[0]
+        assert company == "Acme"
+
+
 def test_init_is_idempotent(cli, sqlite_db: Path):
     import sqlite3
 

@@ -38,7 +38,18 @@ def resolve_company(db: Session, name: str | None) -> Company | None:
     )
     if company is not None:
         return company
-    return create_company(db, CompanyCreate(name=clean))
+
+    # Flush only: the caller commits once with the application. Data written
+    # here is rolled back if the application is rejected afterwards.
+    company = Company(name=clean)
+    db.add(company)
+    db.flush()
+    db.query(Application).filter(
+        func.lower(Application.company) == func.lower(clean),
+        Application.company_id.is_(None),
+        Application.company.isnot(None),
+    ).update({"company_id": company.id}, synchronize_session=False)
+    return company
 
 
 def create_company(db: Session, data: CompanyCreate) -> Company:

@@ -8,7 +8,7 @@ _UNSAFE_CHARS = re.compile(r"[^\w.\- ]+", re.UNICODE)
 
 
 def _storage_root() -> Path:
-    root = Path(settings.STORAGE_DIR).expanduser().resolve()
+    root = settings.storage_path
     root.mkdir(parents=True, exist_ok=True)
     return root
 

@@ -179,25 +179,34 @@ def cmd_add(args) -> int:
     from app.services.job_platform import resolve_platform
 
     applied = _parse_date(args.applied) or date.today()
+    company_name = _optional_text(args.company)
+
+    # Validate the whole application before opening a session or creating a
+    # platform/company, so a rejected command has no partial side effects.
+    draft = ApplicationCreate(
+        platform_id=0,
+        job_title=args.role.strip(),
+        company=company_name,
+        salary=_parse_salary(args.salary),
+        salary_currency=_optional_text(args.currency),
+        pay_period=_optional_text(args.period),
+        seniority=_optional_text(args.seniority),
+        contract_type=_optional_text(args.regime),
+        work_mode=args.mode,
+        application_url=_optional_text(args.url),
+        current_stage=args.stage,
+        status=args.status,
+        applied_at=applied,
+    )
+
     with SessionLocal() as db:
         platform = resolve_platform(db, args.platform)
-        company_name = _optional_text(args.company)
         company = resolve_company(db, company_name)
-        data = ApplicationCreate(
-            platform_id=platform.id,
-            job_title=args.role.strip(),
-            company=company_name,
-            company_id=company.id if company else None,
-            salary=_parse_salary(args.salary),
-            salary_currency=_optional_text(args.currency),
-            pay_period=_optional_text(args.period),
-            seniority=_optional_text(args.seniority),
-            contract_type=_optional_text(args.regime),
-            work_mode=args.mode,
-            application_url=_optional_text(args.url),
-            current_stage=args.stage,
-            status=args.status,
-            applied_at=applied,
+        data = draft.model_copy(
+            update={
+                "platform_id": platform.id,
+                "company_id": company.id if company else None,
+            }
         )
         application = create_application(db, data)
         _print_application(db, application, as_json=args.json)
@@ -278,10 +287,7 @@ def cmd_edit(args) -> int:
         if args.role is not None:
             updates["job_title"] = args.role.strip()
         if args.company is not None:
-            company_name = _optional_text(args.company)
-            company = resolve_company(db, company_name)
-            updates["company"] = company_name
-            updates["company_id"] = company.id if company else None
+            updates["company"] = _optional_text(args.company)
         if args.mode is not None:
             updates["work_mode"] = args.mode
         if args.regime is not None:
@@ -294,8 +300,6 @@ def cmd_edit(args) -> int:
             updates["application_url"] = _optional_text(args.url)
         if args.applied is not None:
             updates["applied_at"] = _parse_date(args.applied)
-        if args.platform is not None:
-            updates["platform_id"] = resolve_platform(db, args.platform).id
         if args.clear_salary:
             updates["salary"] = None
             updates["salary_currency"] = None
@@ -315,8 +319,19 @@ def cmd_edit(args) -> int:
             updates["salary_currency"] = _optional_text(args.currency) or application.salary_currency
             updates["pay_period"] = _optional_text(args.period) or application.pay_period
 
-        if not updates:
+        if not updates and args.platform is None:
             return _fail("nothing to update", as_json=args.json, code=EXIT_USAGE)
+
+        # Validate before resolving names, so an invalid field cannot leave a
+        # newly created company or platform behind.
+        if updates:
+            ApplicationUpdate(**updates)
+
+        if args.company is not None:
+            company = resolve_company(db, updates["company"])
+            updates["company_id"] = company.id if company else None
+        if args.platform is not None:
+            updates["platform_id"] = resolve_platform(db, args.platform).id
 
         data = ApplicationUpdate(**updates)
         updated = update_application(db, args.id, data)

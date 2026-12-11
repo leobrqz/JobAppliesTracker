@@ -41,10 +41,11 @@ def resolve_platform(db: Session, value: str | int | None, *, create: bool = Tru
     if not create:
         raise HTTPException(status_code=404, detail=f"Platform '{name}' not found")
 
+    # Flush only: the caller commits once, together with the application it is
+    # creating or updating, so a later validation error leaves nothing behind.
     platform = JobPlatform(name=name, registered_at=utcnow(), manual_resume=False)
     db.add(platform)
-    db.commit()
-    db.refresh(platform)
+    db.flush()
     return platform
 
 

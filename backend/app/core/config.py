@@ -58,6 +58,14 @@ class Settings(BaseSettings):
         return Path(raw).expanduser().resolve()
 
     @property
+    def storage_path(self) -> Path:
+        """Absolute storage directory; relative values start at backend/."""
+        path = Path(self.STORAGE_DIR).expanduser()
+        if path.is_absolute():
+            return path
+        return (BACKEND_DIR / path).resolve()
+
+    @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 

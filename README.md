@@ -126,7 +126,7 @@ jat init                                # applies pending migrations; safe to re
 | Variable | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | `backend/jobappliestracker.db` | SQLite file path or `sqlite:///` URL (relative paths resolve from `backend/`) |
-| `STORAGE_DIR` | `./storage` | Uploaded resumes and attachments |
+| `STORAGE_DIR` | `backend/storage` | Uploaded resumes and attachments (relative paths resolve from `backend/`) |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated frontend origins |
 
 The CLI accepts `--db <path>` to work against another database without touching `.env`.

@@ -18,6 +18,55 @@ def _stdio(db_path: Path) -> StdioServerParameters:
     )
 
 
+def test_mcp_initializes_a_fresh_database(tmp_path):
+    db_path = tmp_path / "first-run.db"
+    assert not db_path.exists()
+
+    async def scenario():
+        async with Client(_stdio(db_path)) as client:
+            found = await client.call_tool("search_applications", {})
+            assert found.is_error is False, found.content
+            assert found.structured_content["result"] == []
+
+            platforms = await client.call_tool("list_platforms", {})
+            names = {row["name"] for row in platforms.structured_content["result"]}
+            assert "Direct" in names
+
+    asyncio.run(scenario())
+    assert db_path.exists()
+
+
+def test_mcp_rejected_writes_create_nothing(sqlite_db: Path):
+    import sqlite3
+
+    async def scenario():
+        async with Client(_stdio(sqlite_db)) as client:
+            rejected_create = await client.call_tool(
+                "create_application",
+                {"role": "Developer", "company": "McpPartial", "salary": 100},
+            )
+            assert rejected_create.is_error is True
+
+            created = await client.call_tool(
+                "create_application", {"role": "Developer", "company": "Acme"}
+            )
+            application_id = json.loads(created.content[0].text)["id"]
+
+            rejected_update = await client.call_tool(
+                "update_application",
+                {"application_id": application_id, "company": "McpEditPartial", "work_mode": "anywhere"},
+            )
+            assert rejected_update.is_error is True
+
+    asyncio.run(scenario())
+    with sqlite3.connect(sqlite_db) as connection:
+        names = [row[0] for row in connection.execute("SELECT name FROM company")]
+        apps = connection.execute("SELECT id, company, company_id FROM application").fetchall()
+    assert "McpPartial" not in names
+    assert "McpEditPartial" not in names
+    assert "Acme" in names
+
+
 def test_mcp_stdio_tools(sqlite_db: Path):
     async def scenario():
         async with Client(_stdio(sqlite_db)) as client:

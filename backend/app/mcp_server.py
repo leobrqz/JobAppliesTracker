@@ -160,24 +160,31 @@ def create_application(
     from app.services.job_platform import resolve_platform
 
     applied = date.fromisoformat(applied_on) if applied_on else date.today()
+    # Validate every field before resolving/creating a platform or company, so a
+    # rejected application leaves no rows behind.
+    draft = ApplicationCreate(
+        platform_id=0,
+        job_title=role,
+        company=company,
+        work_mode=work_mode,
+        contract_type=contract_type,
+        status=status,
+        current_stage=stage,
+        applied_at=applied,
+        application_url=application_url,
+        salary=salary,
+        salary_currency=salary_currency,
+        pay_period=pay_period,
+        seniority=seniority,
+    )
     with _session() as db:
         platform_row = resolve_platform(db, platform)
         company_row = resolve_company(db, company)
-        data = ApplicationCreate(
-            platform_id=platform_row.id,
-            job_title=role,
-            company=company,
-            company_id=company_row.id if company_row else None,
-            work_mode=work_mode,
-            contract_type=contract_type,
-            status=status,
-            current_stage=stage,
-            applied_at=applied,
-            application_url=application_url,
-            salary=salary,
-            salary_currency=salary_currency,
-            pay_period=pay_period,
-            seniority=seniority,
+        data = draft.model_copy(
+            update={
+                "platform_id": platform_row.id,
+                "company_id": company_row.id if company_row else None,
+            }
         )
         return _serialize(create(db, data))
 
@@ -209,9 +216,7 @@ def update_application(
         application = _require_application(db, application_id)
         updates: dict = {}
         if company is not None:
-            company_row = resolve_company(db, company)
             updates["company"] = company
-            updates["company_id"] = company_row.id if company_row else None
         for key, value in {
             "job_title": role,
             "work_mode": work_mode,
@@ -222,8 +227,6 @@ def update_application(
         }.items():
             if value is not None:
                 updates[key] = value
-        if platform is not None:
-            updates["platform_id"] = resolve_platform(db, platform).id
         if clear_salary:
             updates["salary"] = None
             updates["salary_currency"] = None
@@ -237,8 +240,15 @@ def update_application(
                 raise ValueError("set a salary before changing its currency or pay period")
             updates["salary_currency"] = salary_currency or application.salary_currency
             updates["pay_period"] = pay_period or application.pay_period
-        if not updates:
+        if not updates and platform is None:
             raise ValueError("nothing to update")
+        # Validate before creating any platform/company row.
+        ApplicationUpdate(**updates)
+        if company is not None:
+            company_row = resolve_company(db, company)
+            updates["company_id"] = company_row.id if company_row else None
+        if platform is not None:
+            updates["platform_id"] = resolve_platform(db, platform).id
         return _serialize(update(db, application_id, ApplicationUpdate(**updates)))
 
 
@@ -366,6 +376,7 @@ def _ensure_local_database() -> None:
     """
     from sqlalchemy import inspect
 
+    from app.core.config import settings
     from app.core.database import engine
 
     if inspect(engine).has_table("application"):

@@ -211,6 +211,37 @@ def test_dashboard_endpoints_work_on_sqlite(client: TestClient):
     ]
 
 
+def test_uploads_resolve_storage_from_backend_not_cwd(client: TestClient, tmp_path: Path, monkeypatch):
+    import shutil
+    import uuid
+
+    from app.core.config import settings
+
+    backend_dir = Path(__file__).resolve().parent.parent
+    storage_name = f"test-storage-{uuid.uuid4().hex}"
+    storage_dir = backend_dir / storage_name
+
+    monkeypatch.setattr(settings, "STORAGE_DIR", storage_name)
+    monkeypatch.chdir(tmp_path)
+    try:
+        upload = client.post(
+            "/api/resumes/",
+            data={"name": "My CV"},
+            files={"file": ("cv.pdf", b"%PDF-1.4 test", "application/pdf")},
+        )
+        assert upload.status_code == 201, upload.text
+        resume = upload.json()
+
+        stored_files = [path for path in storage_dir.rglob("*") if path.is_file()]
+        assert len(stored_files) == 1
+
+        download = client.get(f"/api/resumes/{resume['id']}/download")
+        assert download.status_code == 200, download.text
+        assert download.content == b"%PDF-1.4 test"
+    finally:
+        shutil.rmtree(storage_dir, ignore_errors=True)
+
+
 def test_migration_adds_work_mode_without_losing_rows(tmp_path: Path):
     """An existing database upgrades in place and keeps every application."""
     import subprocess
