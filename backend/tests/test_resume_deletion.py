@@ -1,4 +1,8 @@
+import json
 import logging
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,7 +13,12 @@ from app.core import storage
 from app.core.config import settings
 from app.core.database import Base, build_engine
 from app.models.resume import Resume
-from app.services.resume import delete_resume, reconcile_resume_deletions
+from app.services.resume import (
+    _database_identity,
+    delete_resume,
+    reconcile_resume_deletions,
+    upload_resume,
+)
 
 
 @pytest.fixture()
@@ -116,3 +125,123 @@ def test_cleanup_failure_is_logged_and_reconciled_later(resume_env, monkeypatch,
         assert reconcile_resume_deletions(restarted) == 0
 
     assert _journals() == []
+
+
+def _journal_dir() -> Path:
+    return settings.storage_path / resume_service.DELETION_DIR_NAME
+
+
+def _write_journal(entry: dict, token: str = "a" * 32) -> Path:
+    directory = _journal_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{token}.json"
+    path.write_text(json.dumps(entry), encoding="utf-8")
+    return path
+
+
+def test_malicious_journal_never_touches_files_outside_storage(resume_env, tmp_path):
+    db, _resume, _Session, _engine = resume_env
+    victim = tmp_path / "outside.txt"
+    victim.write_text("keep me", encoding="utf-8")
+
+    entry = {
+        "resume_id": 999,
+        "stored_path": str(victim),
+        "quarantine": f"../../{victim.name}",
+        "database": _database_identity(db),
+    }
+    journal = _write_journal(entry, token="b" * 32)
+
+    assert reconcile_resume_deletions(db) == 0
+    assert victim.read_text(encoding="utf-8") == "keep me"
+    assert journal.exists()
+
+
+def test_journal_from_another_database_is_ignored(resume_env):
+    db, _resume, _Session, _engine = resume_env
+    directory = _journal_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    token = "c" * 32
+    quarantine = directory / f"{token}.bin"
+    quarantine.write_bytes(b"other database")
+
+    entry = {
+        "resume_id": 999,
+        "stored_path": "resumes/gone.pdf",
+        "quarantine": quarantine.name,
+        "database": "0" * 64,
+    }
+    journal = _write_journal(entry, token=token)
+
+    assert reconcile_resume_deletions(db) == 0
+    assert quarantine.exists()
+    assert journal.exists()
+
+    entry["database"] = _database_identity(db)
+    journal.write_text(json.dumps(entry), encoding="utf-8")
+    assert reconcile_resume_deletions(db) == 1
+    assert not quarantine.exists()
+    assert not journal.exists()
+
+
+def test_resume_upload_cannot_write_into_the_journal_directory(resume_env):
+    db, _resume, _Session, _engine = resume_env
+    resume = upload_resume(db, name=".resume-deletions/payload.json", description=None, data=b"{}")
+
+    assert resume.file_path.startswith("resumes/")
+    assert not (_journal_dir() / "payload.json").exists()
+
+
+def test_reconcile_skips_while_another_process_holds_the_lock(resume_env):
+    db, _resume, _Session, _engine = resume_env
+    directory = _journal_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    token = "d" * 32
+    quarantine = directory / f"{token}.bin"
+    quarantine.write_bytes(b"orphan")
+    journal = _write_journal(
+        {
+            "resume_id": 999,
+            "stored_path": "resumes/gone.pdf",
+            "quarantine": quarantine.name,
+            "database": _database_identity(db),
+        },
+        token=token,
+    )
+
+    backend = Path(__file__).resolve().parent.parent
+    script = """
+from app.services.resume import _deletion_lock, _deletion_dir
+with _deletion_lock(_deletion_dir()):
+    print("locked", flush=True)
+    import time
+    time.sleep(10)
+"""
+    environment = {
+        **os.environ,
+        "PYTHONPATH": str(backend),
+        "STORAGE_DIR": str(settings.storage_path),
+        "DATABASE_URL": f"sqlite:///{(settings.storage_path.parent / 'locktest.db').as_posix()}",
+    }
+    process = subprocess.Popen(
+        [sys.executable, "-c", script],
+        cwd=backend,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stdout is not None
+        assert process.stdout.readline().strip() == "locked"
+
+        assert reconcile_resume_deletions(db) == 0
+        assert journal.exists()
+        assert quarantine.exists()
+    finally:
+        process.kill()
+        process.wait(timeout=10)
+
+    assert reconcile_resume_deletions(db) == 1
+    assert not journal.exists()
+    assert not quarantine.exists()

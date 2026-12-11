@@ -635,7 +635,7 @@ def update_appointment(
     if starts_at is not None:
         updates["starts_at"] = datetime.fromisoformat(starts_at)
     if ends_at is not None:
-        updates["ends_at"] = datetime.fromisoformat(ends_at)
+        updates["ends_at"] = datetime.fromisoformat(ends_at) if ends_at.strip() else None
     if platform is not None:
         updates["platform"] = platform
     if meeting_url is not None:

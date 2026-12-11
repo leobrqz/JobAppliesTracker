@@ -93,6 +93,9 @@ def test_mcp_resource_tools(sqlite_db: Path):
                 "list_resumes", "create_resume", "update_resume", "archive_resume", "restore_resume", "delete_resume",
             } <= tools
 
+            blank_company = await client.call_tool("create_company", {"name": "   "})
+            assert blank_company.is_error is True
+
             company = _mcp_payload(await client.call_tool("create_company", {"name": "Umbrella"}))
             company = _mcp_payload(
                 await client.call_tool("update_company", {"company_id": company["id"], "name": "Umbrella Corp"})
@@ -101,9 +104,20 @@ def test_mcp_resource_tools(sqlite_db: Path):
 
             platform = _mcp_payload(await client.call_tool("create_platform", {"name": "ExtraBoard"}))
             platform = _mcp_payload(
-                await client.call_tool("update_platform", {"platform_id": platform["id"], "name": "Extra"})
+                await client.call_tool(
+                    "update_platform",
+                    {"platform_id": platform["id"], "name": "Extra", "manual_resume": True},
+                )
             )
             assert platform["name"] == "Extra"
+            platform = _mcp_payload(
+                await client.call_tool(
+                    "update_platform",
+                    {"platform_id": platform["id"], "manual_resume": False, "base_url": ""},
+                )
+            )
+            assert platform["manual_resume"] is False
+            assert platform["base_url"] is None
 
             application = _mcp_payload(
                 await client.call_tool("create_application", {"role": "Developer", "company": "Umbrella Corp"})
@@ -134,6 +148,7 @@ def test_mcp_resource_tools(sqlite_db: Path):
                         "type": "interview",
                         "starts_at": "2026-12-20T10:00:00",
                         "application_id": application["id"],
+                        "ends_at": "2026-12-20T11:00:00",
                     },
                 )
             )
@@ -144,10 +159,16 @@ def test_mcp_resource_tools(sqlite_db: Path):
             appointment = _mcp_payload(
                 await client.call_tool(
                     "update_appointment",
-                    {"appointment_id": appointment["id"], "clear_application": True, "notes": "rescheduled"},
+                    {
+                        "appointment_id": appointment["id"],
+                        "clear_application": True,
+                        "ends_at": "",
+                        "notes": "rescheduled",
+                    },
                 )
             )
             assert appointment["application_id"] is None
+            assert appointment["ends_at"] is None
 
             oversized = await client.call_tool(
                 "create_resume",

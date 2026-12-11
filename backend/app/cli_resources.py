@@ -6,6 +6,7 @@ function imports the backend lazily, after the CLI has set DATABASE_URL.
 
 from __future__ import annotations
 
+import argparse
 import base64
 import json
 from datetime import datetime
@@ -571,7 +572,13 @@ def register(sub, with_common) -> None:
     platform_edit.add_argument("--icon")
     platform_edit.add_argument("--base-url")
     platform_edit.add_argument("--applications-url")
-    platform_edit.add_argument("--manual-resume", dest="manual_resume", action="store_true", default=None)
+    platform_edit.add_argument(
+        "--manual-resume",
+        dest="manual_resume",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="set or clear the manual-resume flag",
+    )
     platform_edit.set_defaults(func=cmd_platform_edit)
 
     platform_rm = with_common(sub.add_parser("platform-rm", help="delete a platform"))

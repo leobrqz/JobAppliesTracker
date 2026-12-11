@@ -175,6 +175,90 @@ def test_company_migration_keeps_history_rows(tmp_path: Path):
     engine.dispose()
 
 
+def test_blank_names_are_rejected_and_company_rename_keeps_applications(client: TestClient):
+    company = client.post("/api/companies/", json={"name": "Umbrella"}).json()
+    application = _create(client, company="Umbrella", company_id=company["id"])
+
+    blank_company = client.patch(f"/api/companies/{company['id']}", json={"name": "   "})
+    assert blank_company.status_code == 422
+    assert client.get(f"/api/applications/{application['id']}").json()["company"] == "Umbrella"
+
+    blank_platform = client.post(
+        "/api/job-platforms/",
+        json={"name": "  ", "registered_at": "2026-01-01T00:00:00"},
+    )
+    assert blank_platform.status_code == 422
+
+    blank_resume = client.post(
+        "/api/resumes/",
+        data={"name": "   "},
+        files={"file": ("cv.pdf", b"%PDF", "application/pdf")},
+    )
+    assert blank_resume.status_code == 422
+
+
+def test_optional_fields_and_flags_can_be_cleared(client: TestClient, tmp_path: Path, monkeypatch):
+    import shutil
+
+    from app.core.config import settings
+
+    storage_dir = tmp_path / "storage-clear"
+    monkeypatch.setattr(settings, "STORAGE_DIR", str(storage_dir))
+    try:
+        company = client.post(
+            "/api/companies/", json={"name": "Globex", "website": "https://globex.test"}
+        ).json()
+        cleared_company = client.patch(f"/api/companies/{company['id']}", json={"website": ""})
+        assert cleared_company.status_code == 200
+        assert cleared_company.json()["website"] is None
+
+        platform = client.post(
+            "/api/job-platforms/",
+            json={
+                "name": "Board",
+                "base_url": "https://board.test",
+                "registered_at": "2026-01-01T00:00:00",
+                "manual_resume": True,
+            },
+        ).json()
+        cleared_platform = client.patch(
+            f"/api/job-platforms/{platform['id']}",
+            json={"base_url": "", "manual_resume": False},
+        )
+        assert cleared_platform.status_code == 200
+        assert cleared_platform.json()["base_url"] is None
+        assert cleared_platform.json()["manual_resume"] is False
+
+        appointment = client.post(
+            "/api/appointments/",
+            json={
+                "title": "Interview",
+                "type": "interview",
+                "starts_at": "2026-12-20T10:00:00",
+                "ends_at": "2026-12-20T11:00:00",
+                "notes": "bring notes",
+            },
+        ).json()
+        cleared_appointment = client.patch(
+            f"/api/appointments/{appointment['id']}",
+            json={"ends_at": None, "notes": ""},
+        )
+        assert cleared_appointment.status_code == 200
+        assert cleared_appointment.json()["ends_at"] is None
+        assert cleared_appointment.json()["notes"] is None
+
+        upload = client.post(
+            "/api/resumes/",
+            data={"name": "CV", "description": "old description"},
+            files={"file": ("cv.pdf", b"%PDF", "application/pdf")},
+        ).json()
+        cleared_resume = client.patch(f"/api/resumes/{upload['id']}", json={"description": ""})
+        assert cleared_resume.status_code == 200
+        assert cleared_resume.json()["description"] is None
+    finally:
+        shutil.rmtree(storage_dir, ignore_errors=True)
+
+
 def test_editing_history_date_recomputes_current_stage(client: TestClient):
     application = _create(client)  # history: application at 2026-01-05
     added = client.post(

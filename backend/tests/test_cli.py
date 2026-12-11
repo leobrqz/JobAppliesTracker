@@ -183,11 +183,19 @@ def test_cli_manages_companies_platforms_appointments_and_resumes(cli, sqlite_db
     assert company["name"] == "Umbrella"
     edited = json.loads(cli("company-edit", str(company["id"]), "--name", "Umbrella Corp", "--json").stdout)
     assert edited["name"] == "Umbrella Corp"
+    cleared_website = json.loads(
+        cli("company-edit", str(company["id"]), "--website", "", "--json").stdout
+    )
+    assert cleared_website["website"] is None
+    rejected = cli("company-edit", str(company["id"]), "--name", "   ")
+    assert rejected.returncode == 1
     assert [row["name"] for row in json.loads(cli("companies", "--json").stdout)] == ["Umbrella Corp"]
 
     platform = json.loads(cli("platform-add", "--name", "ExtraBoard", "--base-url", "https://extra.test", "--json").stdout)
     platform = json.loads(cli("platform-edit", str(platform["id"]), "--name", "Extra", "--manual-resume", "--json").stdout)
-    assert platform["name"] == "Extra"
+    assert platform["manual_resume"] is True
+    platform = json.loads(cli("platform-edit", str(platform["id"]), "--no-manual-resume", "--json").stdout)
+    assert platform["manual_resume"] is False
 
     cli("add", "--role", "Developer", "--company", "Umbrella Corp")
     application_id = json.loads(cli("list", "--json").stdout)[0]["id"]
@@ -200,6 +208,8 @@ def test_cli_manages_companies_platforms_appointments_and_resumes(cli, sqlite_db
             "interview",
             "--starts-at",
             "2026-12-20T10:00:00",
+            "--ends-at",
+            "2026-12-20T11:00:00",
             "--application-id",
             str(application_id),
             "--json",
@@ -209,9 +219,19 @@ def test_cli_manages_companies_platforms_appointments_and_resumes(cli, sqlite_db
     listed = json.loads(cli("appointments", "--json").stdout)
     assert [row["title"] for row in listed] == ["Technical interview"]
     edited_appointment = json.loads(
-        cli("appointment-edit", str(appointment["id"]), "--clear-application", "--notes", "rescheduled", "--json").stdout
+        cli(
+            "appointment-edit",
+            str(appointment["id"]),
+            "--clear-application",
+            "--ends-at",
+            "",
+            "--notes",
+            "rescheduled",
+            "--json",
+        ).stdout
     )
     assert edited_appointment["application_id"] is None
+    assert edited_appointment["ends_at"] is None
     assert edited_appointment["notes"] == "rescheduled"
 
     cli("move", str(application_id), "interview", "--note", "scheduled")
