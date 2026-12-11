@@ -8,7 +8,7 @@
  * one exits unexpectedly.
  *
  * Usage (from the repository root): npm run dev
- * Optional environment variables: BACKEND_PORT (8000), FRONTEND_PORT (3000),
+ * Optional environment variables: BACKEND_PORT (43822), FRONTEND_PORT (43821),
  * DATABASE_URL, STORAGE_DIR, CORS_ORIGINS, NEXT_PUBLIC_API_URL.
  */
 
@@ -320,8 +320,8 @@ async function waitForHttp(record, url, timeoutMs) {
 }
 
 async function main() {
-  const backendPort = parsePort("BACKEND_PORT", 8000)
-  const frontendPort = parsePort("FRONTEND_PORT", 3000)
+  const backendPort = parsePort("BACKEND_PORT", 43822)
+  const frontendPort = parsePort("FRONTEND_PORT", 43821)
   if (backendPort === frontendPort) {
     throw new Error("BACKEND_PORT and FRONTEND_PORT must be different.")
   }
@@ -361,6 +361,7 @@ async function main() {
   const backendEnv = childEnv({ CORS_ORIGINS: corsOrigins.join(",") })
   const apiUrl = process.env.NEXT_PUBLIC_API_URL?.trim() || `http://localhost:${backendPort}`
   const frontendEnv = childEnv({ NEXT_PUBLIC_API_URL: apiUrl })
+  console.log(`[dev] Frontend API base: ${apiUrl}`)
 
   console.log(`[dev] Starting FastAPI on ${HOST}:${backendPort}...`)
   const backend = startChild(

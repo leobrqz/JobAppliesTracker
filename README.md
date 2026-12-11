@@ -111,20 +111,22 @@ That single command:
 
 - checks the Python interpreter, the installed backend packages and the frontend dependencies, with an actionable message when something is missing;
 - creates `backend/jobappliestracker.db` when needed, applies pending Alembic migrations and seeds the default platforms (`jat init`); existing data is never deleted;
-- starts FastAPI on <http://localhost:8000> and Next.js on <http://localhost:3000>;
+- starts FastAPI on <http://localhost:43822> and Next.js on <http://localhost:43821>;
 - waits until both are responding, and stops only those two processes when you press Ctrl+C (or when one of them fails).
 
-Open <http://localhost:3000>. `NEXT_PUBLIC_API_URL` defaults to the backend URL. To use other ports (for example when the defaults are busy):
+Open <http://localhost:43821>. The frontend is given `NEXT_PUBLIC_API_URL=http://localhost:43822` automatically (the API also serves docs at <http://localhost:43822/docs>). To use other ports, override both explicitly:
 
 ```bash
-BACKEND_PORT=8010 FRONTEND_PORT=3010 npm run dev
+BACKEND_PORT=43922 FRONTEND_PORT=43921 npm run dev
 ```
 
-PowerShell: `$env:BACKEND_PORT=8010; $env:FRONTEND_PORT=3010; npm run dev`.
+PowerShell: `$env:BACKEND_PORT=43922; $env:FRONTEND_PORT=43921; npm run dev`. The runner fails with a clear message instead of starting when either port is already occupied.
 
 `backend/.env` is optional: without it the API uses `backend/jobappliestracker.db`. Copy `.env.example` only to change the database path, storage directory or CORS origins. The dev runner adds the frontend URL to the allowed CORS origins. The default is resolved from the backend directory, so the web app, the CLI and the MCP server open the same file no matter where they are started.
 
 ### 3. Run services manually (optional)
+
+These commands bypass the runner and use the app's historical pair, API `8000` and UI `3000`. Change both ports and set `CORS_ORIGINS` / `NEXT_PUBLIC_API_URL` if you use other ports.
 
 ```bash
 # Terminal 1
