@@ -2,6 +2,9 @@
 
 import * as React from "react"
 import { ApplicationsTablePreferencesCard } from "./ApplicationsTablePreferencesCard"
+import { DataManagementCard } from "./DataManagementCard"
+import { ReminderSettingsCard } from "./ReminderSettingsCard"
+import { StagesSettingsCard } from "./StagesSettingsCard"
 import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
@@ -58,9 +61,10 @@ type TimeZoneValue = (typeof TIME_ZONES)[number] | "auto"
 function SettingsHashScroll() {
   React.useEffect(() => {
     if (typeof window === "undefined") return
-    if (window.location.hash !== "#applications-table") return
+    const target = window.location.hash.replace(/^#/, "")
+    if (!target) return
     const id = window.setTimeout(() => {
-      document.getElementById("applications-table")?.scrollIntoView({ behavior: "smooth", block: "start" })
+      document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" })
     }, 100)
     return () => window.clearTimeout(id)
   }, [])
@@ -165,6 +169,21 @@ export default function SettingsPage() {
             <Field>
               <div className="flex items-center justify-between gap-4">
                 <div className="space-y-1">
+                  <FieldLabel>Applications per month</FieldLabel>
+                  <p className="text-xs text-muted-foreground">
+                    Show the six-month application timeline chart on the dashboard.
+                  </p>
+                </div>
+                <Switch
+                  checked={widgets.showTimeline}
+                  onCheckedChange={(checked) => setWidgets({ ...widgets, showTimeline: checked })}
+                  aria-label="Show applications per month chart"
+                />
+              </div>
+            </Field>
+            <Field>
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-1">
                   <FieldLabel>Recent applications</FieldLabel>
                   <p className="text-xs text-muted-foreground">
                     Show the recent applications list on the dashboard.
@@ -217,7 +236,13 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      <ReminderSettingsCard />
+
+      <StagesSettingsCard />
+
       <ApplicationsTablePreferencesCard />
+
+      <DataManagementCard />
 
       <Card>
         <CardHeader>

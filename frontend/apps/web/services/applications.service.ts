@@ -1,12 +1,12 @@
 import { apiRequest, type ApiResult } from "./api-client"
 import type {
-  ApplicationCreate,
+  ApplicationCreateInput,
   ApplicationFilters,
   ApplicationHistoryCreate,
   ApplicationHistoryResponse,
   ApplicationHistoryUpdate,
   ApplicationResponse,
-  ApplicationUpdate,
+  ApplicationUpdateInput,
 } from "@/types"
 
 function buildFiltersQuery(filters?: ApplicationFilters): string {
@@ -30,7 +30,7 @@ export function getApplication(id: number): Promise<ApiResult<ApplicationRespons
   return apiRequest<ApplicationResponse>(`/api/applications/${id}`)
 }
 
-export function createApplication(data: ApplicationCreate): Promise<ApiResult<ApplicationResponse>> {
+export function createApplication(data: ApplicationCreateInput): Promise<ApiResult<ApplicationResponse>> {
   return apiRequest<ApplicationResponse>("/api/applications/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -38,7 +38,7 @@ export function createApplication(data: ApplicationCreate): Promise<ApiResult<Ap
   })
 }
 
-export function updateApplication(id: number, data: ApplicationUpdate): Promise<ApiResult<ApplicationResponse>> {
+export function updateApplication(id: number, data: ApplicationUpdateInput): Promise<ApiResult<ApplicationResponse>> {
   return apiRequest<ApplicationResponse>(`/api/applications/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },

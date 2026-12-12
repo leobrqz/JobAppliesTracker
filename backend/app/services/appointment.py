@@ -1,10 +1,16 @@
 from datetime import datetime
 from typing import Optional
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.appointment import Appointment
 from app.schemas.appointment import AppointmentCreate, AppointmentUpdate
+
+
+def _ensure_span(starts_at: Optional[datetime], ends_at: Optional[datetime]) -> None:
+    if starts_at is not None and ends_at is not None and ends_at < starts_at:
+        raise HTTPException(status_code=400, detail="ends_at must be later than starts_at")
 
 
 def get_appointment(db: Session, appointment_id: int) -> Appointment | None:
@@ -28,6 +34,7 @@ def get_appointments(
 
 
 def create_appointment(db: Session, data: AppointmentCreate) -> Appointment:
+    _ensure_span(data.starts_at, data.ends_at)
     appointment = Appointment(
         application_id=data.application_id,
         title=data.title,
@@ -48,7 +55,12 @@ def update_appointment(db: Session, appointment_id: int, data: AppointmentUpdate
     appointment = get_appointment(db, appointment_id)
     if appointment is None:
         return None
-    for field, value in data.model_dump(exclude_unset=True).items():
+    updates = data.model_dump(exclude_unset=True)
+    _ensure_span(
+        updates.get("starts_at", appointment.starts_at),
+        updates.get("ends_at", appointment.ends_at),
+    )
+    for field, value in updates.items():
         setattr(appointment, field, value)
     db.commit()
     db.refresh(appointment)

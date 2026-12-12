@@ -1,15 +1,22 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+from app.core.security import enforce_trusted_origin
 from app.exception_handlers import register_exception_handlers
+from app.routes.action import router as action_router
 from app.routes.application import router as application_router
+from app.routes.application_document import router as application_document_router
 from app.routes.application_history import router as application_history_router
 from app.routes.appointment import router as appointment_router
 from app.routes.company import router as company_router
+from app.routes.contact import router as contact_router
 from app.routes.dashboard import router as dashboard_router
+from app.routes.data_transfer import router as data_transfer_router
+from app.routes.job_capture import router as job_capture_router
 from app.routes.job_platform import router as job_platform_router
 from app.routes.meta import router as meta_router
 from app.routes.platform_template import router as platform_template_router
@@ -22,17 +29,30 @@ from app.routes.profile_experience import router as profile_experience_router
 from app.routes.profile_project import router as profile_project_router
 from app.routes.profile_skill import router as profile_skill_router
 from app.routes.resume import router as resume_router
+from app.routes.stage import router as stage_router
 
 @asynccontextmanager
 async def lifespan(_app):
     # Finish or undo resume deletions interrupted by a crash or a locked file.
+    from app.services.data_transfer import recover_pending_restore
     from app.services.resume import reconcile_pending_resume_deletions
 
+    recover_pending_restore()
     reconcile_pending_resume_deletions()
     yield
 
 
 app = FastAPI(title="JobAppliesTracker API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def csrf_host_guard(request, call_next):
+    try:
+        enforce_trusted_origin(request)
+    except HTTPException as error:
+        return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
+    return await call_next(request)
+
 
 register_exception_handlers(app)
 
@@ -57,7 +77,13 @@ app.include_router(platform_template_router)
 app.include_router(job_platform_router)
 app.include_router(company_router)
 app.include_router(application_router)
+app.include_router(application_document_router)
+app.include_router(job_capture_router)
 app.include_router(application_history_router)
+app.include_router(action_router)
+app.include_router(contact_router)
 app.include_router(appointment_router)
 app.include_router(dashboard_router)
+app.include_router(data_transfer_router)
 app.include_router(meta_router)
+app.include_router(stage_router)

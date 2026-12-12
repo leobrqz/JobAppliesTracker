@@ -90,6 +90,79 @@ def cmd_history_rm(args) -> int:
 
 
 # --------------------------------------------------------------------------- #
+# Pipeline stages
+# --------------------------------------------------------------------------- #
+
+
+def _stage_dict(stage, counts: dict[str, int]) -> dict:
+    return {
+        "id": stage.id,
+        "name": stage.name,
+        "position": stage.position,
+        "count": counts.get(stage.name, 0),
+    }
+
+
+def cmd_stage_add(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.stage import create_stage, get_stage_counts
+
+    with SessionLocal() as db:
+        stage = create_stage(db, args.name)
+        counts = {row["name"]: row["count"] for row in get_stage_counts(db)}
+        payload = _stage_dict(stage, counts)
+    _print_json_or_table(args, payload, ["field", "value"], [[k, v if v is not None else ""] for k, v in payload.items()])
+    return EXIT_OK
+
+
+def cmd_stage_edit(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.stage import get_stage_counts, update_stage
+
+    if args.name is None and args.position is None:
+        return fail("nothing to update", as_json=args.json, code=EXIT_USAGE)
+    with SessionLocal() as db:
+        stage = update_stage(db, args.id, name=args.name, position=args.position)
+        counts = {row["name"]: row["count"] for row in get_stage_counts(db)}
+        payload = _stage_dict(stage, counts)
+    _print_json_or_table(args, payload, ["field", "value"], [[k, v if v is not None else ""] for k, v in payload.items()])
+    return EXIT_OK
+
+
+def cmd_stage_rm(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.stage import delete_stage
+
+    if not args.yes:
+        return fail("refusing to delete without --yes", as_json=args.json, code=EXIT_USAGE)
+    with SessionLocal() as db:
+        if not delete_stage(db, args.id):
+            return fail(f"stage {args.id} not found", as_json=args.json)
+    if args.json:
+        print(json.dumps({"id": args.id, "deleted": True}))
+    else:
+        print(f"stage {args.id} deleted")
+    return EXIT_OK
+
+
+def cmd_stage_order(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.stage import get_stage_counts, reorder_stages
+
+    with SessionLocal() as db:
+        stages = reorder_stages(db, args.ids)
+        counts = {row["name"]: row["count"] for row in get_stage_counts(db)}
+        payload = [_stage_dict(stage, counts) for stage in stages]
+    _print_json_or_table(
+        args,
+        payload,
+        ["position", "id", "name", "applications"],
+        [[item["position"], item["id"], item["name"], item["count"]] for item in payload],
+    )
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- #
 # Companies
 # --------------------------------------------------------------------------- #
 
@@ -535,6 +608,25 @@ def register(sub, with_common) -> None:
     history_rm.add_argument("history_id", type=int)
     history_rm.add_argument("--yes", action="store_true")
     history_rm.set_defaults(func=cmd_history_rm)
+
+    stage_add = with_common(sub.add_parser("stage-add", help="add a pipeline stage"))
+    stage_add.add_argument("--name", required=True)
+    stage_add.set_defaults(func=cmd_stage_add)
+
+    stage_edit = with_common(sub.add_parser("stage-edit", help="rename or reposition a pipeline stage"))
+    stage_edit.add_argument("id", type=int)
+    stage_edit.add_argument("--name")
+    stage_edit.add_argument("--position", type=int)
+    stage_edit.set_defaults(func=cmd_stage_edit)
+
+    stage_rm = with_common(sub.add_parser("stage-rm", help="delete an unused pipeline stage"))
+    stage_rm.add_argument("id", type=int)
+    stage_rm.add_argument("--yes", action="store_true")
+    stage_rm.set_defaults(func=cmd_stage_rm)
+
+    stage_order = with_common(sub.add_parser("stage-order", help="reorder stages by id"))
+    stage_order.add_argument("ids", type=int, nargs="+")
+    stage_order.set_defaults(func=cmd_stage_order)
 
     companies = with_common(sub.add_parser("companies", help="list companies"))
     companies.add_argument("--search")

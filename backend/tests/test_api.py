@@ -474,3 +474,100 @@ def test_migration_adds_work_mode_without_losing_rows(tmp_path: Path):
         text=True,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_stage_configuration_rename_keeps_history_and_validates(client: TestClient):
+    application = _create(client, current_stage="screening")
+    added = client.post(
+        f"/api/applications/{application['id']}/history",
+        json={"stage": "interview", "date": "2026-01-10T10:00:00"},
+    )
+    assert added.status_code == 201
+
+    stages = client.get("/api/meta/stages").json()
+    screening = next(row for row in stages if row["name"] == "screening")
+    renamed = client.patch(f"/api/meta/stages/{screening['id']}", json={"name": "triagem"})
+    assert renamed.status_code == 200, renamed.text
+
+    history = client.get(f"/api/applications/{application['id']}/history").json()
+    assert [entry["stage"] for entry in history] == ["triagem", "interview"]
+    assert client.get(f"/api/applications/{application['id']}").json()["current_stage"] == "interview"
+
+    invalid_create = client.post(
+        "/api/applications/",
+        json={
+            "platform_id": 1,
+            "job_title": "X",
+            "current_stage": "teleport",
+            "status": "active",
+            "applied_at": "2026-01-05",
+        },
+    )
+    assert invalid_create.status_code == 400
+    assert "must be one of" in invalid_create.json()["detail"]
+
+    invalid_move = client.post(
+        f"/api/applications/{application['id']}/history",
+        json={"stage": "teleport", "date": "2026-01-11T10:00:00"},
+    )
+    assert invalid_move.status_code == 400
+
+    # A stage that is still referenced cannot be deleted.
+    delete_used = client.delete(f"/api/meta/stages/{screening['id']}")
+    assert delete_used.status_code == 409
+
+    custom = client.post("/api/meta/stages", json={"name": "team fit"}).json()
+    reordered = client.put(
+        "/api/meta/stages/order",
+        json={"ids": [custom["id"]] + [row["id"] for row in stages]},
+    )
+    assert reordered.status_code == 200, reordered.text
+    assert reordered.json()[0]["name"] == "team fit"
+    deleted = client.delete(f"/api/meta/stages/{custom['id']}")
+    assert deleted.status_code == 204
+
+
+def test_appointments_reject_end_before_start(client: TestClient):
+    invalid = client.post(
+        "/api/appointments/",
+        json={
+            "title": "Interview",
+            "type": "interview",
+            "starts_at": "2026-12-20T11:00:00",
+            "ends_at": "2026-12-20T10:00:00",
+        },
+    )
+    assert invalid.status_code == 422
+
+    created = client.post(
+        "/api/appointments/",
+        json={
+            "title": "Interview",
+            "type": "interview",
+            "starts_at": "2026-12-20T10:00:00",
+            "ends_at": "2026-12-20T11:00:00",
+        },
+    ).json()
+    moved = client.patch(
+        f"/api/appointments/{created['id']}", json={"starts_at": "2026-12-20T12:00:00"}
+    )
+    assert moved.status_code == 400
+    assert "later than starts_at" in moved.json()["detail"]
+
+
+def test_saved_jobs_are_pre_application(client: TestClient):
+    _create(client, company="Later", status="saved")
+    _create(client, company="Applied", status="active")
+
+    summary = client.get("/api/dashboard/summary").json()
+    assert summary["total_applications"] == 1
+    assert summary["total_saved"] == 1
+
+    saved = client.get("/api/applications/", params={"status": "saved"}).json()
+    assert [row["company"] for row in saved] == ["Later"]
+
+    distribution = client.get("/api/dashboard/status-distribution").json()
+    assert {row["stage"] for row in distribution} == {"application"}
+
+    invalid_status = client.get("/api/applications/", params={"status": "ghost"})
+    assert invalid_status.status_code == 400

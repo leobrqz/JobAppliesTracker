@@ -21,6 +21,7 @@ import { Label } from "@workspace/ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
 import { Textarea } from "@workspace/ui/components/textarea"
 import { createAppointment, updateAppointment, deleteAppointment } from "@/services/appointments.service"
+import { todayDateValue } from "@/lib/datetime-local"
 import type { AppointmentResponse } from "@/types"
 
 const APPOINTMENT_TYPES = ["interview", "assessment", "project", "meeting", "other"]
@@ -68,7 +69,7 @@ export function AppointmentDialog({ applicationId, appointment, open, onOpenChan
     defaultValues: {
       title: "",
       type: "",
-      date: new Date().toISOString().slice(0, 10),
+      date: todayDateValue(),
       startTime: "09:00",
       endTime: "",
       platform: "",
@@ -96,7 +97,7 @@ export function AppointmentDialog({ applicationId, appointment, open, onOpenChan
       reset({
         title: "",
         type: "",
-        date: new Date().toISOString().slice(0, 10),
+        date: todayDateValue(),
         startTime: "09:00",
         endTime: "",
         platform: "",
@@ -121,6 +122,11 @@ export function AppointmentDialog({ applicationId, appointment, open, onOpenChan
 
     const starts_at = buildISODatetime(values.date, values.startTime)
     const ends_at = values.endTime ? buildISODatetime(values.date, values.endTime) : undefined
+
+    if (ends_at && ends_at <= starts_at) {
+      toast.error("End time must be later than the start time.")
+      return
+    }
 
     if (isEdit && appointment) {
       const result = await updateAppointment(appointment.id, {
@@ -232,6 +238,9 @@ export function AppointmentDialog({ applicationId, appointment, open, onOpenChan
               <Input id="appt-end" type="time" {...register("endTime")} />
             </div>
           </div>
+          <p className="-mt-2 text-xs text-muted-foreground">
+            Leave the end time empty for an open-ended appointment. When set, it must be later than the start.
+          </p>
 
           <div className="space-y-1">
             <Label htmlFor="appt-url">Meeting URL</Label>

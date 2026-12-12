@@ -11,10 +11,16 @@ class StageAvg(BaseModel):
 
 class DashboardSummary(BaseModel):
     total_applications: int
+    total_saved: int = 0
     total_offers: int
     total_rejections: int
     response_rate: float
     avg_days_per_stage: list[StageAvg]
+    # Added for the conversion/time/no-response overview. Defaults keep older
+    # clients and cached payloads readable.
+    conversion_rate: float = 0.0
+    total_no_response: int = 0
+    avg_days_to_response: Optional[float] = None
 
 
 class StatusDistributionItem(BaseModel):

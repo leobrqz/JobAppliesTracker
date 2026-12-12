@@ -2,10 +2,18 @@
 
 import { Input } from "@workspace/ui/components/input"
 import { Label } from "@workspace/ui/components/label"
+import { Button } from "@workspace/ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePlatforms } from "@/hooks/usePlatforms"
-import { STAGE_OPTIONS, STATUS_OPTIONS, STATUS_LABELS, WORK_MODE_LABELS, WORK_MODE_OPTIONS } from "@/lib/application-options"
+import { useStages } from "@/hooks/useStages"
+import {
+  STAGE_OPTIONS as DEFAULT_STAGE_OPTIONS,
+  STATUS_OPTIONS,
+  STATUS_LABELS,
+  WORK_MODE_LABELS,
+  WORK_MODE_OPTIONS,
+} from "@/lib/application-options"
 import type { ApplicationFilters, CompanyResponse, JobPlatformResponse } from "@/types"
 
 const ALL_SENTINEL = "__all__"
@@ -18,6 +26,17 @@ interface Props {
 export function ApplicationFiltersBar({ filters, onChange }: Props) {
   const { data: platforms } = usePlatforms()
   const { data: companies } = useCompanies()
+  const { data: stages } = useStages()
+  const stageOptions = stages.length > 0 ? stages.map((stage) => stage.name) : [...DEFAULT_STAGE_OPTIONS]
+
+  const hasActiveFilters =
+    Boolean(filters.q) ||
+    Boolean(filters.work_mode) ||
+    Boolean(filters.status) ||
+    Boolean(filters.stage) ||
+    filters.platform_id != null ||
+    filters.company_id != null ||
+    Boolean(filters.archived)
 
   function update(patch: Partial<ApplicationFilters>) {
     onChange({ ...filters, ...patch })
@@ -89,7 +108,7 @@ export function ApplicationFiltersBar({ filters, onChange }: Props) {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL_SENTINEL}>All stages</SelectItem>
-            {STAGE_OPTIONS.map((s) => (
+            {stageOptions.map((s) => (
               <SelectItem key={s} value={s}>
                 {s}
               </SelectItem>
@@ -159,6 +178,18 @@ export function ApplicationFiltersBar({ filters, onChange }: Props) {
           </SelectContent>
         </Select>
       </div>
+
+      {hasActiveFilters && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="self-end"
+          onClick={() => onChange({ archived: false })}
+        >
+          Clear filters
+        </Button>
+      )}
     </div>
   )
 }

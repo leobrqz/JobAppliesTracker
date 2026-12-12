@@ -1,13 +1,18 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 
 def _blank_to_none(value: object) -> object:
     if isinstance(value, str):
         return value.strip() or None
     return value
+
+
+def _validate_span(starts_at: Optional[datetime], ends_at: Optional[datetime]) -> None:
+    if starts_at is not None and ends_at is not None and ends_at < starts_at:
+        raise ValueError("ends_at must be later than starts_at")
 
 
 class AppointmentCreate(BaseModel):
@@ -25,6 +30,11 @@ class AppointmentCreate(BaseModel):
     def normalize_optional(cls, value: object) -> object:
         return _blank_to_none(value)
 
+    @model_validator(mode="after")
+    def end_after_start(self) -> "AppointmentCreate":
+        _validate_span(self.starts_at, self.ends_at)
+        return self
+
 
 class AppointmentUpdate(BaseModel):
     application_id: Optional[int] = None
@@ -40,6 +50,12 @@ class AppointmentUpdate(BaseModel):
     @classmethod
     def normalize_optional(cls, value: object) -> object:
         return _blank_to_none(value)
+
+    @model_validator(mode="after")
+    def end_after_start(self) -> "AppointmentUpdate":
+        if self.starts_at is not None and self.ends_at is not None:
+            _validate_span(self.starts_at, self.ends_at)
+        return self
 
 
 class AppointmentResponse(BaseModel):

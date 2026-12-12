@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import ForeignKey, Numeric, String, func
+from sqlalchemy import ForeignKey, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -22,6 +22,7 @@ class Application(Base):
     contract_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     work_mode: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     application_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    job_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     current_stage: Mapped[str] = mapped_column(String(100), nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False)
     applied_at: Mapped[datetime] = mapped_column(nullable=False)
@@ -41,6 +42,21 @@ class Application(Base):
     )
     appointments: Mapped[list["Appointment"]] = relationship(
         "Appointment",
+        back_populates="application",
+        cascade="all, delete-orphan",
+    )
+    actions: Mapped[list["Action"]] = relationship(
+        "Action",
+        back_populates="application",
+        cascade="all, delete-orphan",
+    )
+    contacts: Mapped[list["Contact"]] = relationship(
+        "Contact",
+        back_populates="application",
+        cascade="all, delete-orphan",
+    )
+    documents: Mapped[list["ApplicationDocument"]] = relationship(
+        "ApplicationDocument",
         back_populates="application",
         cascade="all, delete-orphan",
     )

@@ -6,9 +6,10 @@ export const WORK_MODE_LABELS: Record<string, string> = {
 
 export const WORK_MODE_OPTIONS = ["remote", "hybrid", "onsite"] as const
 
-export const STATUS_OPTIONS = ["active", "in_progress", "closed", "rejected", "offered"] as const
+export const STATUS_OPTIONS = ["saved", "active", "in_progress", "closed", "rejected", "offered"] as const
 
 export const STATUS_LABELS: Record<string, string> = {
+  saved: "Saved to apply",
   active: "Active",
   in_progress: "In progress",
   closed: "Closed",

@@ -1,7 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { CalendarDays, ExternalLink, History, Pencil } from "lucide-react"
+import { CalendarDays, ExternalLink, History, ListTodo, Pencil } from "lucide-react"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import {
@@ -20,7 +20,10 @@ import {
 import { formatCompensation } from "@/lib/compensation-display"
 import { formatResumeColumn } from "@/lib/formatResumeColumn"
 import { formatDate } from "@/lib/display"
+import { STATUS_LABELS } from "@/lib/application-options"
 import type { ApplicationResponse, CompanyResponse, ResumeResponse } from "@/types"
+import { ApplicationDescription } from "./ApplicationDescription"
+import { ApplicationDocumentsSection } from "./ApplicationDocumentsSection"
 
 interface Props {
   application: ApplicationResponse | null
@@ -34,6 +37,7 @@ interface Props {
   onEdit: (app: ApplicationResponse) => void
   onOpenHistory: (applicationId: number) => void
   onOpenAppointments: (app: ApplicationResponse) => void
+  onOpenWorkspace: (app: ApplicationResponse) => void
 }
 
 function ReadonlyValue({ children }: { children: ReactNode }) {
@@ -56,6 +60,7 @@ export function ApplicationDetailDialog({
   onEdit,
   onOpenHistory,
   onOpenAppointments,
+  onOpenWorkspace,
 }: Props) {
   if (application === null) {
     return null
@@ -83,6 +88,11 @@ export function ApplicationDetailDialog({
     onOpenAppointments(app)
   }
 
+  function closeAndWorkspace() {
+    onOpenChange(false)
+    onOpenWorkspace(app)
+  }
+
   const salaryText = formatCompensation({
     salary: app.salary,
     salary_currency: app.salary_currency,
@@ -92,7 +102,7 @@ export function ApplicationDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[min(90vh,720px)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[min(90vh,760px)] overflow-y-auto sm:max-w-2xl">
         <TooltipProvider>
           <DialogHeader className="flex flex-col gap-4">
             <div className="flex flex-col gap-1 pr-8">
@@ -104,6 +114,14 @@ export function ApplicationDetailDialog({
             <div className="flex flex-wrap items-center gap-1">
               {!archived && (
                 <>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button type="button" variant="ghost" size="sm" onClick={closeAndWorkspace}>
+                        <ListTodo />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Actions &amp; contacts</TooltipContent>
+                  </Tooltip>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button type="button" variant="ghost" size="sm" onClick={closeAndAppointments}>
@@ -224,11 +242,13 @@ export function ApplicationDetailDialog({
 
           <Field className="gap-1">
             <FieldLabel>Status</FieldLabel>
-            <Badge variant="outline">{application.status}</Badge>
+            <Badge variant={application.status === "saved" ? "secondary" : "outline"}>
+              {STATUS_LABELS[application.status] ?? application.status}
+            </Badge>
           </Field>
 
           <Field className="gap-1">
-            <FieldLabel>Date applied</FieldLabel>
+            <FieldLabel>{application.status === "saved" ? "Saved on" : "Date applied"}</FieldLabel>
             <ReadonlyValue>{formatDate(application.applied_at, locale)}</ReadonlyValue>
           </Field>
 
@@ -241,6 +261,16 @@ export function ApplicationDetailDialog({
             ) : (
               <EmptyValue />
             )}
+          </Field>
+
+          <Field className="gap-1">
+            <FieldLabel>Job description</FieldLabel>
+            <ApplicationDescription description={application.job_description} />
+          </Field>
+
+          <Field className="gap-1">
+            <FieldLabel>Documents</FieldLabel>
+            <ApplicationDocumentsSection applicationId={application.id} />
           </Field>
 
           <Field className="gap-1">

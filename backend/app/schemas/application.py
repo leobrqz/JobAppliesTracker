@@ -5,7 +5,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, field_validator, model_validator
 
-from app.core.constants import normalize_work_mode
+from app.core.constants import normalize_status, normalize_work_mode
 
 
 PayPeriod = Literal["annual", "monthly", "hourly"]
@@ -23,6 +23,7 @@ class ApplicationCreate(BaseModel):
     contract_type: Optional[str] = None
     work_mode: Optional[WorkMode] = None
     application_url: Optional[str] = None
+    job_description: Optional[str] = None
     current_stage: str
     status: str
     applied_at: date
@@ -33,6 +34,11 @@ class ApplicationCreate(BaseModel):
     @classmethod
     def normalize_mode(cls, v: Optional[str]) -> Optional[str]:
         return normalize_work_mode(v)
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def normalize_status_value(cls, v: str) -> str:
+        return normalize_status(v)
 
     @field_validator("salary_currency", mode="before")
     @classmethod
@@ -65,6 +71,7 @@ class ApplicationUpdate(BaseModel):
     contract_type: Optional[str] = None
     work_mode: Optional[WorkMode] = None
     application_url: Optional[str] = None
+    job_description: Optional[str] = None
     status: Optional[str] = None
     applied_at: Optional[date] = None
     resume_id: Optional[int] = None
@@ -74,6 +81,11 @@ class ApplicationUpdate(BaseModel):
     @classmethod
     def normalize_mode_update(cls, v: Optional[str]) -> Optional[str]:
         return normalize_work_mode(v)
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def normalize_status_update(cls, v: Optional[str]) -> str:
+        return normalize_status(v)  # type: ignore[arg-type]
 
     @field_validator("salary_currency", mode="before")
     @classmethod
@@ -111,6 +123,7 @@ class ApplicationResponse(BaseModel):
     contract_type: Optional[str]
     work_mode: Optional[str]
     application_url: Optional[str]
+    job_description: Optional[str]
     current_stage: str
     status: str
     applied_at: datetime

@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.models.application import Application
 from app.models.application_history import ApplicationHistory
 from app.schemas.application_history import ApplicationHistoryCreate, ApplicationHistoryUpdate
+from app.services.stage import validate_stage
 
 
 def get_history(db: Session, application_id: int) -> list[ApplicationHistory]:
@@ -54,7 +55,7 @@ def advance_stage(db: Session, application_id: int, data: ApplicationHistoryCrea
     entry = _append_history_and_update_stage(
         db=db,
         application=application,
-        stage=data.stage,
+        stage=validate_stage(db, data.stage),
         date=data.date,
         notes=data.notes,
     )
@@ -88,7 +89,7 @@ def update_history_entry(
         stage_val = updates["stage"]
         if stage_val is None or (isinstance(stage_val, str) and not stage_val.strip()):
             raise HTTPException(status_code=400, detail="Stage cannot be empty")
-        entry.stage = stage_val.strip()
+        entry.stage = validate_stage(db, stage_val)
 
     if "date" in updates:
         date_val = updates["date"]
@@ -136,7 +137,10 @@ def delete_history_entry(db: Session, application_id: int, history_id: int) -> b
     if remaining_count <= 1:
         raise HTTPException(
             status_code=400,
-            detail="Cannot delete the last history entry of an application",
+            detail=(
+                "Cannot delete the last history entry of an application. "
+                "Keep it as the record of when the application started."
+            ),
         )
 
     db.delete(entry)

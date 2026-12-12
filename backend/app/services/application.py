@@ -2,12 +2,15 @@ import unicodedata
 from datetime import date, datetime, time
 from typing import Optional
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.application import Application
 from app.schemas.application import ApplicationCreate, ApplicationUpdate
 from app.core import utcnow
+from app.core.constants import normalize_status
 from app.services.application_history import _append_history_and_update_stage
+from app.services.stage import validate_stage
 
 
 def normalize_search(value: str) -> str:
@@ -44,8 +47,13 @@ def get_applications(
     else:
         query = query.filter(Application.archived_at.is_(None))
     if status is not None:
+        try:
+            status = normalize_status(status)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
         query = query.filter(Application.status == status)
     if stage is not None:
+        stage = validate_stage(db, stage)
         query = query.filter(Application.current_stage == stage)
     if platform_id is not None:
         query = query.filter(Application.platform_id == platform_id)
@@ -86,6 +94,7 @@ def get_applications(
 
 def create_application(db: Session, data: ApplicationCreate) -> Application:
     applied_at_dt = datetime.combine(data.applied_at, time.min)
+    stage = validate_stage(db, data.current_stage)
 
     application = Application(
         platform_id=data.platform_id,
@@ -99,7 +108,8 @@ def create_application(db: Session, data: ApplicationCreate) -> Application:
         contract_type=data.contract_type,
         work_mode=data.work_mode,
         application_url=data.application_url,
-        current_stage=data.current_stage,
+        job_description=data.job_description,
+        current_stage=stage,
         status=data.status,
         applied_at=applied_at_dt,
         resume_id=data.resume_id,
@@ -111,7 +121,7 @@ def create_application(db: Session, data: ApplicationCreate) -> Application:
     _append_history_and_update_stage(
         db=db,
         application=application,
-        stage=data.current_stage,
+        stage=stage,
         date=applied_at_dt,
         notes=None,
     )
@@ -124,22 +134,42 @@ def update_application(db: Session, application_id: int, data: ApplicationUpdate
     application = get_application(db, application_id)
     if application is None:
         return None
-    for field, value in data.model_dump(exclude_unset=True).items():
+    previous_status = application.status
+    updates = data.model_dump(exclude_unset=True)
+    for field, value in updates.items():
         if field == "applied_at" and isinstance(value, date) and not isinstance(value, datetime):
             value = datetime.combine(value, time.min)
         setattr(application, field, value)
     _normalize_salary_fields(application)
+
+    # "Save Job" keeps a pre-application bookmark with its own date. When it is
+    # marked as applied, move the first history entry to the real application
+    # date, otherwise response/stage metrics count the saved time as waiting.
+    if previous_status == "saved" and application.status != "saved":
+        if "applied_at" not in updates:
+            application.applied_at = datetime.now()
+        entries = sorted(application.history, key=lambda entry: (entry.date, entry.id))
+        if entries:
+            entries[0].date = application.applied_at
+
     db.commit()
     db.refresh(application)
     return application
 
 
 def delete_application(db: Session, application_id: int) -> bool:
+    from app.services.application_document import (
+        collect_application_document_paths,
+        delete_document_files,
+    )
+
     application = get_application(db, application_id)
     if application is None:
         return False
+    stored_paths = collect_application_document_paths(db, application_id)
     db.delete(application)
     db.commit()
+    delete_document_files(stored_paths)
     return True
 
 
@@ -176,6 +206,7 @@ def serialize_application(application: Application) -> dict:
         "stage": application.current_stage,
         "applied_at": application.applied_at.date().isoformat() if application.applied_at else None,
         "application_url": application.application_url,
+        "job_description": application.job_description,
         "platform": application.platform.name if application.platform else None,
         "platform_id": application.platform_id,
         "salary": str(application.salary) if application.salary is not None else None,

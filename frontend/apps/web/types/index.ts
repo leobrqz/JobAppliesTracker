@@ -2,7 +2,15 @@ import type { components } from "./api.generated"
 
 export type ApplicationCreate = components["schemas"]["ApplicationCreate"]
 export type ApplicationUpdate = components["schemas"]["ApplicationUpdate"]
-export type ApplicationResponse = components["schemas"]["ApplicationResponse"]
+export type ApplicationResponse = components["schemas"]["ApplicationResponse"] & {
+  job_description?: string | null
+}
+export type ApplicationCreateInput = ApplicationCreate & {
+  job_description?: string | null
+}
+export type ApplicationUpdateInput = ApplicationUpdate & {
+  job_description?: string | null
+}
 
 export type AppointmentCreate = components["schemas"]["AppointmentCreate"]
 export type AppointmentUpdate = components["schemas"]["AppointmentUpdate"]
@@ -74,7 +82,12 @@ export type ProfileAboutMeResponse = components["schemas"]["ProfileAboutMeRespon
 export type ResumeUpdate = components["schemas"]["ResumeUpdate"]
 export type ResumeResponse = components["schemas"]["ResumeResponse"]
 
-export type DashboardSummary = components["schemas"]["DashboardSummary"]
+export type DashboardSummary = components["schemas"]["DashboardSummary"] & {
+  total_saved?: number
+  conversion_rate?: number
+  total_no_response?: number
+  avg_days_to_response?: number | null
+}
 export type StageAvg = components["schemas"]["StageAvg"]
 export type StatusDistributionItem = components["schemas"]["StatusDistributionItem"]
 export type RecentApplicationItem = components["schemas"]["RecentApplicationItem"]
@@ -89,4 +102,145 @@ export interface ApplicationFilters {
   work_mode?: string
   q?: string
   archived?: boolean
+}
+
+export interface StageResponse {
+  id: number
+  name: string
+  position: number
+  count: number
+}
+
+export type ActionStatus = "open" | "done" | "cancelled"
+export type ActionPriority = "low" | "medium" | "high"
+
+export interface ChecklistItemResponse {
+  id: number
+  action_id: number
+  label: string
+  done: boolean
+  position: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ActionResponse {
+  id: number
+  application_id: number
+  contact_id: number | null
+  title: string
+  description: string | null
+  status: ActionStatus
+  priority: ActionPriority
+  due_at: string | null
+  remind_at: string | null
+  completed_at: string | null
+  checklist: ChecklistItemResponse[]
+  created_at: string
+  updated_at: string
+}
+
+export interface ActionCreate {
+  application_id: number
+  title: string
+  description?: string | null
+  status?: ActionStatus
+  priority?: ActionPriority
+  due_at?: string | null
+  remind_at?: string | null
+  contact_id?: number | null
+  checklist?: string[]
+}
+
+export interface ActionUpdate {
+  title?: string
+  description?: string | null
+  status?: ActionStatus
+  priority?: ActionPriority
+  due_at?: string | null
+  remind_at?: string | null
+  contact_id?: number | null
+}
+
+export interface ContactResponse {
+  id: number
+  application_id: number
+  name: string
+  role: string | null
+  email: string | null
+  phone: string | null
+  linkedin_url: string | null
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ContactCreate {
+  application_id: number
+  name: string
+  role?: string | null
+  email?: string | null
+  phone?: string | null
+  linkedin_url?: string | null
+  notes?: string | null
+}
+
+export type ContactUpdate = Partial<Omit<ContactCreate, "application_id">>
+
+export interface DuplicateMatch {
+  application_id: number
+  job_title: string
+  company: string | null
+  status: string
+  archived: boolean
+  application_url: string | null
+  match_type: "url" | "company_role"
+}
+
+export interface CapturedJobFields {
+  job_title: string | null
+  company: string | null
+  location: string | null
+  work_mode: string | null
+  contract_type: string | null
+  seniority: string | null
+  salary: string | null
+  salary_currency: string | null
+  pay_period: string | null
+  platform_id: number | null
+  platform_name: string | null
+  status: string
+  current_stage: string
+}
+
+export interface JobCaptureRequest {
+  url: string
+  company?: string
+  job_title?: string
+  exclude_application_id?: number
+}
+
+export interface JobCapturePreview {
+  url: string
+  final_url: string
+  source: string
+  fields: CapturedJobFields
+  description: string | null
+  warnings: string[]
+  duplicates: DuplicateMatch[]
+}
+
+export type DocumentType = "resume" | "cover_letter" | "portfolio" | "other"
+
+export interface ApplicationDocumentResponse {
+  id: number
+  application_id: number
+  name: string
+  document_type: DocumentType
+  file_name: string | null
+  content_type: string | null
+  size_bytes: number
+  description: string | null
+  created_at: string
+  updated_at: string
 }

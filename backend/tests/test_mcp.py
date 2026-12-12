@@ -280,3 +280,50 @@ def test_mcp_stdio_tools(sqlite_db: Path):
             assert "confirm=true" in unconfirmed.content[0].text
 
     asyncio.run(scenario())
+
+
+def test_mcp_rejects_invalid_stages_and_exposes_stage_tools(sqlite_db: Path):
+    async def scenario():
+        async with Client(_stdio(sqlite_db)) as client:
+            tools = {tool.name for tool in (await client.list_tools()).tools}
+            assert {"create_stage", "update_stage", "reorder_stages", "delete_stage"} <= tools
+
+            invalid = await client.call_tool("create_application", {"role": "X", "stage": "teleport"})
+            assert invalid.is_error is True
+            assert "stage must be one of" in invalid.content[0].text
+
+            created = await client.call_tool("create_application", {"role": "Backend"})
+            application = _mcp_payload(created)
+            invalid_move = await client.call_tool(
+                "move_application", {"application_id": application["id"], "stage": "teleport"}
+            )
+            assert invalid_move.is_error is True
+
+            custom = _mcp_payload(await client.call_tool("create_stage", {"name": "Team Fit"}))
+            assert custom["name"] == "team fit"
+            renamed = _mcp_payload(
+                await client.call_tool(
+                    "update_stage", {"stage_id": custom["id"], "name": "Culture Fit"}
+                )
+            )
+            assert renamed["name"] == "culture fit"
+            deleted = _mcp_payload(
+                await client.call_tool(
+                    "delete_stage", {"stage_id": custom["id"], "confirm": True}
+                )
+            )
+            assert deleted["deleted"] is True
+
+            invalid_appointment = await client.call_tool(
+                "create_appointment",
+                {
+                    "title": "Interview",
+                    "type": "interview",
+                    "starts_at": "2026-12-20T11:00:00",
+                    "ends_at": "2026-12-20T10:00:00",
+                },
+            )
+            assert invalid_appointment.is_error is True
+            assert "later than starts_at" in invalid_appointment.content[0].text
+
+    asyncio.run(scenario())

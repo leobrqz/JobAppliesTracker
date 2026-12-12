@@ -86,7 +86,7 @@ def _require_application(db, application_id: int):
 @_expected_errors
 def search_applications(
     query: Annotated[Optional[str], Field(description="Free text: company, role, platform, stage or status")] = None,
-    status: Annotated[Optional[str], Field(description="active, in_progress, closed, rejected or offered")] = None,
+    status: Annotated[Optional[str], Field(description="saved, active, in_progress, closed, rejected or offered")] = None,
     stage: Annotated[Optional[str], Field(description="Pipeline stage, e.g. interview")] = None,
     work_mode: Annotated[Optional[str], Field(description="remote, hybrid or onsite")] = None,
     platform: Annotated[Optional[str], Field(description="Platform name or id")] = None,
@@ -143,7 +143,7 @@ def create_application(
     company: Annotated[Optional[str], Field(description="Company name")] = None,
     work_mode: Annotated[Optional[str], Field(description="remote, hybrid or onsite")] = None,
     contract_type: Annotated[Optional[str], Field(description="Regime, e.g. CLT, PJ, internship")] = None,
-    status: Annotated[str, Field(description="active, in_progress, closed, rejected or offered")] = "active",
+    status: Annotated[str, Field(description="saved, active, in_progress, closed, rejected or offered")] = "active",
     stage: Annotated[str, Field(description="Initial pipeline stage")] = "application",
     applied_on: Annotated[Optional[str], Field(description="Application date, YYYY-MM-DD")] = None,
     application_url: Annotated[Optional[str], Field(description="Job posting URL")] = None,
@@ -197,7 +197,8 @@ def update_application(
     company: Annotated[Optional[str], Field(description="New company name")] = None,
     work_mode: Annotated[Optional[str], Field(description="remote, hybrid or onsite")] = None,
     contract_type: Annotated[Optional[str], Field(description="Regime, e.g. CLT, PJ")] = None,
-    status: Annotated[Optional[str], Field(description="active, in_progress, closed, rejected or offered")] = None,
+    status: Annotated[Optional[str], Field(description="saved, active, in_progress, closed, rejected or offered")] = None,
+    applied_on: Annotated[Optional[str], Field(description="Application date, YYYY-MM-DD")] = None,
     seniority: Annotated[Optional[str], Field(description="Seniority level")] = None,
     application_url: Annotated[Optional[str], Field(description="Job posting URL")] = None,
     platform: Annotated[Optional[str], Field(description="Platform name or id")] = None,
@@ -217,6 +218,8 @@ def update_application(
         updates: dict = {}
         if company is not None:
             updates["company"] = company
+        if applied_on is not None:
+            updates["applied_at"] = date.fromisoformat(applied_on)
         for key, value in {
             "job_title": role,
             "work_mode": work_mode,
@@ -305,10 +308,76 @@ def list_stages(
     archived: Annotated[bool, Field(description="Count archived applications instead")] = False,
 ) -> list[dict]:
     """List pipeline stages with how many applications are in each."""
-    from app.services.meta import get_stage_counts
+    from app.services.stage import get_stage_counts
 
     with _session() as db:
         return get_stage_counts(db, archived=archived)
+
+
+@mcp.tool()
+@_expected_errors
+def create_stage(
+    name: Annotated[str, Field(description="New stage name, e.g. 'technical interview'")],
+) -> dict:
+    """Add a custom pipeline stage at the end of the pipeline."""
+    from app.services.stage import create_stage as create, get_stage_counts
+
+    with _session() as db:
+        stage = create(db, name)
+        counts = {row["name"]: row["count"] for row in get_stage_counts(db)}
+        return {"id": stage.id, "name": stage.name, "position": stage.position, "count": counts.get(stage.name, 0)}
+
+
+@mcp.tool()
+@_expected_errors
+def update_stage(
+    stage_id: Annotated[int, Field(description="Stage id", ge=1)],
+    name: Annotated[Optional[str], Field(description="New name; history and applications are updated")] = None,
+    position: Annotated[Optional[int], Field(description="New zero-based position", ge=0)] = None,
+) -> dict:
+    """Rename or reposition a stage. Renaming keeps all history entries."""
+    from app.services.stage import get_stage_counts, update_stage as update
+
+    if name is None and position is None:
+        raise ValueError("nothing to update")
+    with _session() as db:
+        stage = update(db, stage_id, name=name, position=position)
+        counts = {row["name"]: row["count"] for row in get_stage_counts(db)}
+        return {"id": stage.id, "name": stage.name, "position": stage.position, "count": counts.get(stage.name, 0)}
+
+
+@mcp.tool()
+@_expected_errors
+def reorder_stages(
+    ids: Annotated[list[int], Field(description="Every stage id in the desired order")],
+) -> list[dict]:
+    """Reorder the pipeline. Pass every stage id exactly once."""
+    from app.services.stage import get_stage_counts, reorder_stages as reorder
+
+    with _session() as db:
+        stages = reorder(db, ids)
+        counts = {row["name"]: row["count"] for row in get_stage_counts(db)}
+        return [
+            {"id": stage.id, "name": stage.name, "position": stage.position, "count": counts.get(stage.name, 0)}
+            for stage in stages
+        ]
+
+
+@mcp.tool()
+@_expected_errors
+def delete_stage(
+    stage_id: Annotated[int, Field(description="Stage id", ge=1)],
+    confirm: Annotated[bool, Field(description="Must be true")] = False,
+) -> dict:
+    """Delete an unused stage. Rename stages that still have history instead."""
+    from app.services.stage import delete_stage as delete
+
+    if not confirm:
+        raise ValueError("pass confirm=true to delete")
+    with _session() as db:
+        if not delete(db, stage_id):
+            raise ValueError(f"stage {stage_id} not found")
+        return {"id": stage_id, "deleted": True}
 
 
 @mcp.tool()
@@ -865,6 +934,20 @@ def delete_application_history(
         return {"application_id": application_id, "history_id": history_id, "deleted": True}
 
 
+# Actions, deadlines, reminders, checklists and contacts live in their own
+# module; they are registered here so the stdio server exposes one tool set.
+from app.mcp_actions import register as _register_action_tools  # noqa: E402
+from app.mcp_data import register as _register_data_tools  # noqa: E402
+
+_register_action_tools(mcp, _session, _expected_errors)
+_register_data_tools(mcp, _session, _expected_errors)
+
+
+from app import mcp_capture as _mcp_capture
+
+_mcp_capture.register(mcp)
+
+
 def _ensure_local_database() -> None:
     """Create and seed the SQLite database on first run.
 
@@ -877,8 +960,10 @@ def _ensure_local_database() -> None:
     from app.core.database import engine
 
     if inspect(engine).has_table("application"):
+        from app.services.data_transfer import recover_pending_restore
         from app.services.resume import reconcile_pending_resume_deletions
 
+        recover_pending_restore()
         reconcile_pending_resume_deletions()
         return
 

@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str = DEFAULT_DATABASE_URL
     STORAGE_DIR: str = "./storage"
     CORS_ORIGINS: str = "http://localhost:3000"
+    # Extra Host values accepted for browser writes (loopback is always allowed).
+    # Needed only when serving the app behind a hostname not present in CORS_ORIGINS.
+    TRUSTED_HOSTS: str = ""
 
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_DIR / ".env"),
@@ -68,6 +71,10 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def trusted_hosts_list(self) -> list[str]:
+        return [host.strip().lower() for host in self.TRUSTED_HOSTS.split(",") if host.strip()]
 
 
 settings = Settings()

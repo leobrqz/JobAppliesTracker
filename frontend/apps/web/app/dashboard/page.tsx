@@ -1,4 +1,5 @@
 import { CalendarStrip } from "./CalendarStrip"
+import { ApplicationsTimelineChart } from "./ApplicationsTimelineChart"
 import { PlatformRankingTable } from "./PlatformRankingTable"
 import { RecentApplicationsList } from "./RecentApplicationsList"
 import { StatusDistributionChart } from "./StatusDistributionChart"
@@ -13,9 +14,12 @@ export default function DashboardPage() {
       <CalendarStrip />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <StatusDistributionChart />
-        <RecentApplicationsList />
+        <ApplicationsTimelineChart />
       </div>
-      <PlatformRankingTable />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <RecentApplicationsList />
+        <PlatformRankingTable />
+      </div>
       <WeeklyHeatmap />
     </div>
   )

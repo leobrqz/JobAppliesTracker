@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { BarChart2, Briefcase, Building2, CalendarDays, LayoutDashboard, Settings, User } from "lucide-react"
+import { ReminderBell } from "@/components/ReminderBell"
 
 const NAV_ITEMS = [
   { href: "/profile", label: "Profile", icon: User },
@@ -41,6 +42,7 @@ export function Sidebar() {
           )
         })}
       </nav>
+      <ReminderBell />
     </aside>
   )
 }

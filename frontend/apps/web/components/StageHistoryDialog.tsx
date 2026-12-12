@@ -22,11 +22,12 @@ import { Separator } from "@workspace/ui/components/separator"
 import { Textarea } from "@workspace/ui/components/textarea"
 import { useApplicationHistory } from "@/hooks/useApplicationHistory"
 import { usePreference } from "@/hooks/usePreference"
+import { useStages } from "@/hooks/useStages"
+import { STAGE_OPTIONS as DEFAULT_STAGE_OPTIONS } from "@/lib/application-options"
+import { fromDateTimeLocalValue, nowDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/datetime-local"
 import { formatDateTime, type TimeFormat } from "@/lib/display"
 import { advanceStage, deleteHistoryEntry, updateHistoryEntry } from "@/services/applications.service"
 import type { ApplicationHistoryResponse } from "@/types"
-
-const STAGE_OPTIONS = ["application", "screening", "interview", "assessment", "offer", "closed"]
 
 interface Props {
   applicationId: number
@@ -39,9 +40,11 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
   const [locale] = usePreference<string>("display.locale", "en-US")
   const [timeFormat] = usePreference<TimeFormat>("display.timeFormat", "12h")
   const { data: history, isLoading, refetch } = useApplicationHistory(open ? applicationId : null)
+  const { data: stages } = useStages()
+  const stageOptions = stages.length > 0 ? stages.map((stage) => stage.name) : [...DEFAULT_STAGE_OPTIONS]
 
   const [newStage, setNewStage] = useState("")
-  const [newDate, setNewDate] = useState(() => new Date().toISOString().slice(0, 16))
+  const [newDate, setNewDate] = useState(() => nowDateTimeLocalValue())
   const [newNotes, setNewNotes] = useState("")
   const [submitting, setSubmitting] = useState(false)
 
@@ -50,6 +53,7 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
   const [editDate, setEditDate] = useState("")
   const [editNotes, setEditNotes] = useState("")
   const [editSubmitting, setEditSubmitting] = useState(false)
+  const editStageOptions = editStage && !stageOptions.includes(editStage) ? [...stageOptions, editStage] : stageOptions
 
   useEffect(() => {
     if (!open) {
@@ -60,7 +64,7 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
   function openEdit(entry: ApplicationHistoryResponse) {
     setEditingEntry(entry)
     setEditStage(entry.stage)
-    setEditDate(new Date(entry.date).toISOString().slice(0, 16))
+    setEditDate(toDateTimeLocalValue(entry.date))
     setEditNotes(entry.notes ?? "")
   }
 
@@ -72,7 +76,7 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
     setSubmitting(true)
     const result = await advanceStage(applicationId, {
       stage: newStage,
-      date: new Date(newDate).toISOString(),
+      date: fromDateTimeLocalValue(newDate),
       notes: newNotes.trim() || undefined,
     })
     setSubmitting(false)
@@ -81,7 +85,7 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
     } else {
       toast.success("Stage added")
       setNewStage("")
-      setNewDate(new Date().toISOString().slice(0, 16))
+      setNewDate(nowDateTimeLocalValue())
       setNewNotes("")
       await refetch()
       onStageChanged?.()
@@ -89,6 +93,10 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
   }
 
   async function handleDelete(historyId: number) {
+    if (history.length <= 1) {
+      toast.error("The first history entry is kept so the application keeps its start record.")
+      return
+    }
     const result = await deleteHistoryEntry(applicationId, historyId)
     if (result.error) {
       toast.error(result.error)
@@ -108,7 +116,7 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
     setEditSubmitting(true)
     const result = await updateHistoryEntry(applicationId, editingEntry.id, {
       stage: editStage.trim(),
-      date: new Date(editDate).toISOString(),
+      date: fromDateTimeLocalValue(editDate),
       notes: editNotes.trim() === "" ? null : editNotes.trim(),
     })
     setEditSubmitting(false)
@@ -151,7 +159,17 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
                     </Button>
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-8 text-destructive hover:text-destructive">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 text-destructive hover:text-destructive"
+                          disabled={history.length <= 1}
+                          title={
+                            history.length <= 1
+                              ? "The first entry records when the application started and is kept."
+                              : undefined
+                          }
+                        >
                           Delete
                         </Button>
                       </AlertDialogTrigger>
@@ -174,6 +192,11 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
               ))
             )}
           </div>
+          {history.length === 1 && (
+            <p className="text-xs text-muted-foreground">
+              The first history entry is kept so the application always has a start record.
+            </p>
+          )}
 
           <Separator />
 
@@ -187,7 +210,7 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
                     <SelectValue placeholder="Select stage…" />
                   </SelectTrigger>
                   <SelectContent>
-                    {STAGE_OPTIONS.map((s) => (
+                    {stageOptions.map((s) => (
                       <SelectItem key={s} value={s}>
                         {s}
                       </SelectItem>
@@ -235,7 +258,7 @@ export function StageHistoryDialog({ applicationId, open, onOpenChange, onStageC
                   <SelectValue placeholder="Select stage…" />
                 </SelectTrigger>
                 <SelectContent>
-                  {STAGE_OPTIONS.map((s) => (
+                  {editStageOptions.map((s) => (
                     <SelectItem key={s} value={s}>
                       {s}
                     </SelectItem>

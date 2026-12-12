@@ -86,6 +86,14 @@ function CalendarStripScheduleX({
   return <ScheduleXCalendar calendarApp={calendar} customComponents={customComponents} />
 }
 
+function naiveLocalIso(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  )
+}
+
 function getWeekRange(): { start: string; end: string } {
   const now = new Date()
   const dayOfWeek = now.getDay()
@@ -95,8 +103,10 @@ function getWeekRange(): { start: string; end: string } {
   monday.setHours(0, 0, 0, 0)
   const sunday = new Date(monday)
   sunday.setDate(monday.getDate() + 6)
-  sunday.setHours(23, 59, 59, 999)
-  return { start: monday.toISOString(), end: sunday.toISOString() }
+  sunday.setHours(23, 59, 59, 0)
+  // Appointments are stored as naive wall-clock time; sending UTC here shifted
+  // the queried week by the browser offset.
+  return { start: naiveLocalIso(monday), end: naiveLocalIso(sunday) }
 }
 
 export function CalendarStrip() {

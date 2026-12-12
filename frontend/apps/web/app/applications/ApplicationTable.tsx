@@ -11,7 +11,7 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table"
-import { Archive, CalendarDays, ExternalLink, History, Pencil, RotateCcw, Trash2 } from "lucide-react"
+import { Archive, CalendarDays, CheckCircle2, ExternalLink, History, ListTodo, Pencil, RotateCcw, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import {
   AlertDialog,
@@ -49,8 +49,10 @@ import {
 } from "@workspace/ui/components/tooltip"
 import { cn } from "@workspace/ui/lib/utils"
 import { AppointmentListDialog } from "@/components/AppointmentListDialog"
+import { JobWorkspaceDialog } from "@/components/JobWorkspaceDialog"
 import { StageHistoryDialog } from "@/components/StageHistoryDialog"
 import { formatCompensation } from "@/lib/compensation-display"
+import { todayDateValue } from "@/lib/datetime-local"
 import { formatDate } from "@/lib/display"
 import { formatResumeColumn } from "@/lib/formatResumeColumn"
 import {
@@ -82,6 +84,8 @@ interface Props {
   resumeMap: Record<number, ResumeResponse>
   companies: CompanyResponse[]
   archived: boolean
+  hasActiveFilters?: boolean
+  onClearFilters?: () => void
   onEdit: (application: ApplicationResponse) => void
   onRefresh: (updater?: (current: ApplicationResponse[]) => ApplicationResponse[]) => void
 }
@@ -94,6 +98,8 @@ export function ApplicationTable({
   resumeMap,
   companies,
   archived,
+  hasActiveFilters = false,
+  onClearFilters,
   onEdit,
   onRefresh,
 }: Props) {
@@ -102,6 +108,7 @@ export function ApplicationTable({
   const [sorting, setSorting] = useState<SortingState>([])
   const [historyAppId, setHistoryAppId] = useState<number | null>(null)
   const [appointmentsApp, setAppointmentsApp] = useState<ApplicationResponse | null>(null)
+  const [workspaceApp, setWorkspaceApp] = useState<ApplicationResponse | null>(null)
   const [detailApp, setDetailApp] = useState<ApplicationResponse | null>(null)
   const [editingCell, setEditingCell] = useState<{ id: number; field: "work_mode" | "status" } | null>(
     null,
@@ -174,6 +181,31 @@ export function ApplicationTable({
       } else {
         toast.success("Application deleted")
         onRefresh()
+      }
+    },
+    [onRefresh],
+  )
+
+  const handleMarkApplied = useCallback(
+    async (application: ApplicationResponse) => {
+      const appliedAt = todayDateValue()
+      onRefresh((current) =>
+        current.map((item) =>
+          item.id === application.id ? { ...item, status: "active", applied_at: appliedAt } : item,
+        ),
+      )
+      const result = await updateApplication(application.id, {
+        status: "active",
+        applied_at: appliedAt as unknown as string,
+      })
+      if (result.error) {
+        toast.error(result.error)
+        onRefresh()
+      } else {
+        toast.success("Marked as applied today")
+        onRefresh((current) =>
+          current.map((item) => (item.id === application.id ? result.data ?? item : item)),
+        )
       }
     },
     [onRefresh],
@@ -396,7 +428,9 @@ export function ApplicationTable({
               onClick={() => setEditingCell({ id: application.id, field: "status" })}
               aria-label={`Edit status for ${application.job_title}`}
             >
-              <Badge variant="outline">{STATUS_LABELS[getValue()] ?? getValue()}</Badge>
+              <Badge variant={getValue() === "saved" ? "secondary" : "outline"}>
+                {STATUS_LABELS[getValue()] ?? getValue()}
+              </Badge>
             </button>
           )
         },
@@ -428,9 +462,43 @@ export function ApplicationTable({
           <div className="flex items-center justify-end gap-1">
             {!archived && (
               <>
+                {app.status === "saved" && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-primary hover:text-primary"
+                        onClick={() => handleMarkApplied(app)}
+                        aria-label={`Mark ${app.job_title} as applied`}
+                      >
+                        <CheckCircle2 data-icon="inline-start" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Mark as applied today</TooltipContent>
+                  </Tooltip>
+                )}
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="ghost" size="sm" onClick={() => setAppointmentsApp(app)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Actions and contacts for ${app.job_title}`}
+                      onClick={() => setWorkspaceApp(app)}
+                    >
+                      <ListTodo data-icon="inline-start" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Actions &amp; contacts</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Appointments for ${app.job_title}`}
+                      onClick={() => setAppointmentsApp(app)}
+                    >
                       <CalendarDays data-icon="inline-start" />
                     </Button>
                   </TooltipTrigger>
@@ -441,7 +509,7 @@ export function ApplicationTable({
                     <Button
                       variant="ghost"
                       size="sm"
-                      aria-label="Stage history"
+                      aria-label={`Stage history for ${app.job_title}`}
                       onClick={() => setHistoryAppId(app.id)}
                     >
                       <History data-icon="inline-start" />
@@ -451,7 +519,12 @@ export function ApplicationTable({
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="ghost" size="sm" onClick={() => onEdit(app)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Edit ${app.job_title}`}
+                      onClick={() => onEdit(app)}
+                    >
                       <Pencil data-icon="inline-start" />
                     </Button>
                   </TooltipTrigger>
@@ -461,7 +534,12 @@ export function ApplicationTable({
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button variant="ghost" size="sm" asChild>
-                        <a href={app.application_url} target="_blank" rel="noopener noreferrer">
+                        <a
+                          href={app.application_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open posting for ${app.job_title}`}
+                        >
                           <ExternalLink data-icon="inline-start" />
                         </a>
                       </Button>
@@ -473,7 +551,7 @@ export function ApplicationTable({
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <AlertDialogTrigger asChild>
-                        <Button variant="ghost" size="sm">
+                        <Button variant="ghost" size="sm" aria-label={`Archive ${app.job_title}`}>
                           <Archive data-icon="inline-start" />
                         </Button>
                       </AlertDialogTrigger>
@@ -500,7 +578,7 @@ export function ApplicationTable({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <AlertDialogTrigger asChild>
-                      <Button variant="ghost" size="sm">
+                      <Button variant="ghost" size="sm" aria-label={`Restore ${app.job_title}`}>
                         <RotateCcw data-icon="inline-start" />
                       </Button>
                     </AlertDialogTrigger>
@@ -529,6 +607,7 @@ export function ApplicationTable({
                       variant="ghost"
                       size="sm"
                       className="text-destructive hover:text-destructive"
+                      aria-label={`Delete ${app.job_title}`}
                     >
                       <Trash2 data-icon="inline-start" />
                     </Button>
@@ -571,6 +650,7 @@ export function ApplicationTable({
     handleArchive,
     handleRestore,
     handleDelete,
+    handleMarkApplied,
     editingCell,
     patchCell,
   ])
@@ -617,7 +697,20 @@ export function ApplicationTable({
             {table.getRowModel().rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={columns.length} className="py-8 text-center text-muted-foreground">
-                  No applications found.
+                  {hasActiveFilters ? (
+                    <span className="inline-flex flex-wrap items-center justify-center gap-2">
+                      No applications match these filters.
+                      {onClearFilters && (
+                        <Button variant="link" size="sm" className="h-auto p-0" onClick={onClearFilters}>
+                          Clear filters
+                        </Button>
+                      )}
+                    </span>
+                  ) : archived ? (
+                    "No archived applications."
+                  ) : (
+                    "No applications yet. Save a job or add your first application."
+                  )}
                 </TableCell>
               </TableRow>
             ) : (
@@ -680,6 +773,22 @@ export function ApplicationTable({
           onEdit={onEdit}
           onOpenHistory={(id) => setHistoryAppId(id)}
           onOpenAppointments={(app) => setAppointmentsApp(app)}
+          onOpenWorkspace={(app) => setWorkspaceApp(app)}
+        />
+      )}
+
+      {workspaceApp !== null && (
+        <JobWorkspaceDialog
+          applicationId={workspaceApp.id}
+          applicationLabel={
+            workspaceApp.company
+              ? `${workspaceApp.job_title} — ${workspaceApp.company}`
+              : workspaceApp.job_title
+          }
+          open={workspaceApp !== null}
+          onOpenChange={(open) => {
+            if (!open) setWorkspaceApp(null)
+          }}
         />
       )}
 

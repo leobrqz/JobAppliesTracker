@@ -18,7 +18,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from app import cli_resources
+from app import cli_actions, cli_capture, cli_resources
 from app.cli_support import (
     EXIT_ERROR,
     EXIT_OK,
@@ -93,7 +93,7 @@ def _print_application(db, app, *, as_json: bool, include_history: bool = False)
             {
                 "id": entry.id,
                 "stage": entry.stage,
-                "date": entry.date.date().isoformat(),
+                "date": entry.date.isoformat(),
                 "notes": entry.notes,
             }
             for entry in get_history(db, app.id)
@@ -337,14 +337,27 @@ def cmd_move(args) -> int:
 
 def cmd_stages(args) -> int:
     from app.core.database import SessionLocal
-    from app.services.meta import get_stage_counts
+    from app.services.stage import get_stage_counts, list_stages
 
     with SessionLocal() as db:
-        stages = get_stage_counts(db, archived=args.archived)
+        counts = {row["name"]: row["count"] for row in get_stage_counts(db, archived=args.archived)}
+        stages = list_stages(db)
+        payload = [
+            {
+                "id": stage.id,
+                "name": stage.name,
+                "position": stage.position,
+                "count": counts.get(stage.name, 0),
+            }
+            for stage in stages
+        ]
     if args.json:
-        print(json.dumps(stages, ensure_ascii=False))
+        print(json.dumps(payload, ensure_ascii=False))
         return EXIT_OK
-    _print_table(["stage", "applications"], [[row["name"], row["count"]] for row in stages])
+    _print_table(
+        ["position", "id", "stage", "applications"],
+        [[row["position"], row["id"], row["name"], row["count"]] for row in payload],
+    )
     return EXIT_OK
 
 
@@ -442,6 +455,7 @@ def cmd_rm(args) -> int:
 def cmd_export(args) -> int:
     from app.core.database import SessionLocal
     from app.services.application import get_applications, serialize_application
+    from app.services.data_transfer import _csv_safe
 
     columns = [
         "id",
@@ -475,12 +489,72 @@ def cmd_export(args) -> int:
         writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
-            writer.writerow(row)
+            writer.writerow({key: _csv_safe(value) for key, value in row.items()})
     finally:
         if close:
             handle.close()
     if args.out != "-" and not args.json:
         print(f"exported {len(rows)} application(s) to {args.out}")
+    return EXIT_OK
+
+
+def cmd_backup(args) -> int:
+    from app.core.database import SessionLocal
+    from app.services.data_transfer import build_backup_zip_locked
+
+    destination = Path(args.out).expanduser() if args.out else Path(
+        f"jobappliestracker-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip"
+    )
+    destination = destination.resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with SessionLocal() as db:
+        manifest = build_backup_zip_locked(db, destination)
+    payload = {
+        "backup": str(destination),
+        "storage_files": manifest["storage_files"],
+        "counts": manifest["counts"],
+    }
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        print(f"backup written to {destination}")
+        print(f"attachments: {payload['storage_files']}")
+        print(f"counts: {json.dumps(payload['counts'], ensure_ascii=False)}")
+    return EXIT_OK
+
+
+def cmd_restore_backup(args) -> int:
+    from starlette.datastructures import UploadFile
+
+    from app.core.database import SessionLocal
+    from app.services.data_transfer import MAX_UPLOAD_BYTES, restore_backup
+
+    if not args.yes:
+        return _fail("refusing to restore without --yes", as_json=args.json, code=EXIT_USAGE)
+    source = Path(args.input).expanduser().resolve()
+    if not source.is_file():
+        return _fail(f"backup file not found: {source}", as_json=args.json)
+    if source.stat().st_size > MAX_UPLOAD_BYTES:
+        return _fail("backup file is too large", as_json=args.json)
+    with source.open("rb") as handle:
+        upload = UploadFile(file=handle, filename=source.name)
+        with SessionLocal() as db:
+            result = restore_backup(db, upload)
+    from app.core.database import engine
+
+    engine.dispose()
+    payload = {
+        "restored": True,
+        "counts": result["counts"],
+        "integrity": result["integrity"],
+        "safety_backup": result["safety_backup"],
+    }
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        print("restore complete")
+        print(f"counts: {json.dumps(payload['counts'], ensure_ascii=False)}")
+        print(f"safety backup: {payload['safety_backup']}")
     return EXIT_OK
 
 
@@ -619,6 +693,19 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--archived", action="store_true")
     export.set_defaults(func=cmd_export)
 
+    backup = with_common(
+        sub.add_parser("backup", help="create a full ZIP backup (database and attachments)")
+    )
+    backup.add_argument("--out", help="destination ZIP (default: timestamped file in the current directory)")
+    backup.set_defaults(func=cmd_backup)
+
+    restore_backup = with_common(
+        sub.add_parser("restore-backup", help="restore a full ZIP backup, replacing local data")
+    )
+    restore_backup.add_argument("--in", dest="input", required=True, help="backup ZIP to restore")
+    restore_backup.add_argument("--yes", action="store_true", help="confirm the data replacement")
+    restore_backup.set_defaults(func=cmd_restore_backup)
+
     db = with_common(sub.add_parser("db", help="database maintenance"))
     db_sub = db.add_subparsers(dest="db_command")
 
@@ -627,6 +714,8 @@ def build_parser() -> argparse.ArgumentParser:
     backup.set_defaults(func=cmd_db_backup)
 
     cli_resources.register(sub, with_common)
+    cli_actions.register(sub, with_common)
+    cli_capture.register(sub, with_common)
     return parser
 
 
@@ -644,6 +733,11 @@ def main(argv: list[str] | None = None) -> int:
             return _fail(str(error), as_json=getattr(args, "json", False), code=EXIT_USAGE)
 
     try:
+        # A restore interrupted before the API restarted must not leave the
+        # attachments in quarantine when the CLI is the first process to run.
+        from app.services.data_transfer import recover_pending_restore
+
+        recover_pending_restore()
         return int(args.func(args) or EXIT_OK)
     except ValueError as error:
         return _fail(str(error), as_json=args.json)

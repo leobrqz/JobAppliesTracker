@@ -4,6 +4,7 @@ import { Toaster } from "@workspace/ui/components/sonner"
 
 import "@workspace/ui/globals.css"
 
+import { ReminderProvider } from "@/components/ReminderProvider"
 import { Sidebar } from "./Sidebar"
 
 export const metadata: Metadata = {
@@ -20,10 +21,12 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className="min-h-screen bg-background text-foreground">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <div className="flex h-screen overflow-hidden">
-            <Sidebar />
-            <main className="flex-1 overflow-y-auto p-6">{children}</main>
-          </div>
+          <ReminderProvider>
+            <div className="flex h-screen overflow-hidden">
+              <Sidebar />
+              <main className="flex-1 overflow-y-auto p-6">{children}</main>
+            </div>
+          </ReminderProvider>
           <Toaster richColors />
         </ThemeProvider>
       </body>

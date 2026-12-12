@@ -31,11 +31,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
+import { Textarea } from "@workspace/ui/components/textarea"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePlatforms } from "@/hooks/usePlatforms"
 import { useResumeMap } from "@/hooks/useResumeMap"
+import { useStages } from "@/hooks/useStages"
 import {
   CONTRACT_SUGGESTIONS,
+  STAGE_OPTIONS as DEFAULT_STAGE_OPTIONS,
   STATUS_LABELS,
   STATUS_OPTIONS,
   WORK_MODE_LABELS,
@@ -48,19 +51,18 @@ import {
   PAY_PERIODS,
   type PayPeriod,
 } from "@/lib/compensation-display"
+import { todayDateValue } from "@/lib/datetime-local"
 import { createApplication, updateApplication } from "@/services/applications.service"
 import type {
-  ApplicationCreate,
+  ApplicationCreateInput,
   ApplicationResponse,
-  ApplicationUpdate,
+  ApplicationUpdateInput,
   CompanyResponse,
   JobPlatformResponse,
 } from "@/types"
 
 const NO_RESUME_VALUE = "__none__"
 const NO_WORK_MODE = "__none__"
-
-const STAGE_SUGGESTIONS = ["application", "screening", "interview", "assessment", "offer", "closed"]
 
 interface FormValues {
   platform_id: string
@@ -72,6 +74,7 @@ interface FormValues {
   contract_type: string
   work_mode: string
   application_url: string
+  job_description: string
   current_stage: string
   status: string
   applied_at: string
@@ -83,13 +86,22 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSuccess: () => void
+  initialStatus?: "saved" | "active"
 }
 
-export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuccess }: Props) {
+export function ApplicationForm({
+  selectedApplication,
+  open,
+  onOpenChange,
+  onSuccess,
+  initialStatus = "active",
+}: Props) {
   const isEdit = selectedApplication !== null
   const { data: platforms } = usePlatforms()
   const { data: companies } = useCompanies()
+  const { data: stages } = useStages()
   const { map: resumeMap, isLoading: resumesLoading, error: resumesError } = useResumeMap()
+  const stageOptions = stages.length > 0 ? stages.map((stage) => stage.name) : [...DEFAULT_STAGE_OPTIONS]
 
   const resumesSorted = useMemo(
     () => Object.values(resumeMap).sort((a, b) => a.name.localeCompare(b.name)),
@@ -123,6 +135,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
           contract_type: selectedApplication.contract_type ?? "",
           work_mode: selectedApplication.work_mode ?? "",
           application_url: selectedApplication.application_url ?? "",
+          job_description: selectedApplication.job_description ?? "",
           current_stage: selectedApplication.current_stage,
           status: selectedApplication.status,
           applied_at: selectedApplication.applied_at.slice(0, 10),
@@ -141,9 +154,10 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
           contract_type: "",
           work_mode: "",
           application_url: "",
+          job_description: "",
           current_stage: "application",
-          status: "active",
-          applied_at: new Date().toISOString().slice(0, 10),
+          status: initialStatus === "saved" ? "saved" : "active",
+          applied_at: todayDateValue(),
           resume_id: "",
         })
         setCompanyInput("")
@@ -151,7 +165,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
       }
       setCompanySuggestOpen(false)
     }
-  }, [open, selectedApplication, reset])
+  }, [open, selectedApplication, reset, initialStatus])
 
   async function onSubmit(values: FormValues) {
     if (!values.platform_id) {
@@ -163,8 +177,8 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
       return
     }
 
-    const companyName = companyInput.trim() || undefined
-    const companyId = selectedCompanyId ?? undefined
+    const companyName = companyInput.trim() || null
+    const companyId = companyName ? (selectedCompanyId ?? null) : null
 
     const salaryTrim = values.salary.trim()
     const salaryParsed = salaryTrim === "" ? NaN : parseFloat(salaryTrim)
@@ -178,7 +192,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
     }
 
     if (isEdit && selectedApplication) {
-      const data: ApplicationUpdate = {
+      const data: ApplicationUpdateInput = {
         platform_id: parseInt(values.platform_id),
         job_title: values.job_title.trim(),
         company: companyName,
@@ -190,15 +204,16 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
               pay_period: values.pay_period as PayPeriod,
             }
           : {}),
-        seniority: values.seniority.trim() || undefined,
-        contract_type: values.contract_type.trim() || undefined,
+        seniority: values.seniority.trim() || null,
+        contract_type: values.contract_type.trim() || null,
         work_mode: values.work_mode
           ? (values.work_mode as "remote" | "hybrid" | "onsite")
           : null,
-        application_url: values.application_url.trim() || undefined,
+        application_url: values.application_url.trim() || null,
+        job_description: values.job_description.trim() || null,
         status: values.status,
         applied_at: values.applied_at as unknown as string,
-        resume_id: values.resume_id ? parseInt(values.resume_id) : undefined,
+        resume_id: values.resume_id ? parseInt(values.resume_id) : null,
       }
       const result = await updateApplication(selectedApplication.id, data)
       if (result.error) {
@@ -207,7 +222,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
       }
       toast.success("Application updated")
     } else {
-      const data: ApplicationCreate = {
+      const data: ApplicationCreateInput = {
         platform_id: parseInt(values.platform_id),
         job_title: values.job_title.trim(),
         company: companyName,
@@ -225,6 +240,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
           ? (values.work_mode as "remote" | "hybrid" | "onsite")
           : null,
         application_url: values.application_url.trim() || undefined,
+        job_description: values.job_description.trim() || undefined,
         current_stage: values.current_stage,
         status: values.status,
         applied_at: values.applied_at as unknown as string,
@@ -235,7 +251,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
         toast.error(result.error)
         return
       }
-      toast.success("Application created")
+      toast.success(values.status === "saved" ? "Job saved for later" : "Application created")
     }
 
     onOpenChange(false)
@@ -280,8 +296,21 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[min(90vh,880px)] w-full max-w-[min(100vw-2rem,42rem)] gap-4 overflow-y-auto p-6 sm:max-w-2xl lg:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{isEdit ? "Edit Application" : "New Application"}</DialogTitle>
+          <DialogTitle>
+            {isEdit
+              ? "Edit Application"
+              : initialStatus === "saved"
+                ? "Save a Job to Apply Later"
+                : "New Application"}
+          </DialogTitle>
         </DialogHeader>
+
+        {!isEdit && initialStatus === "saved" && (
+          <p className="rounded-md border border-dashed bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            This job will be saved without an active application. When you apply, use{" "}
+            <span className="font-medium text-foreground">Mark as applied</span> in the table.
+          </p>
+        )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
           <div className="flex flex-col gap-1.5">
@@ -485,6 +514,16 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
           </div>
 
           <div className="flex flex-col gap-1.5">
+            <Label htmlFor="job_description">Job description</Label>
+            <Textarea
+              id="job_description"
+              {...register("job_description")}
+              className="min-h-32"
+              placeholder="Captured from the job URL or pasted here"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
             <Label>Resume</Label>
             {resumesLoading ? (
               <p className="text-sm text-muted-foreground">Loading resumes…</p>
@@ -536,7 +575,7 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
                     <SelectValue placeholder="Select stage" />
                   </SelectTrigger>
                   <SelectContent>
-                    {STAGE_SUGGESTIONS.map((s) => (
+                    {stageOptions.map((s) => (
                       <SelectItem key={s} value={s}>
                         {s}
                       </SelectItem>
@@ -564,7 +603,9 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="applied_at">Date Applied *</Label>
+            <Label htmlFor="applied_at">
+              {statusValue === "saved" ? "Saved on *" : "Date Applied *"}
+            </Label>
             <Input id="applied_at" type="date" {...register("applied_at")} />
           </div>
 
@@ -572,7 +613,13 @@ export function ApplicationForm({ selectedApplication, open, onOpenChange, onSuc
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit">{isEdit ? "Save Changes" : "Create Application"}</Button>
+            <Button type="submit">
+              {isEdit
+                ? "Save Changes"
+                : statusValue === "saved"
+                  ? "Save Job"
+                  : "Create Application"}
+            </Button>
           </div>
         </form>
       </DialogContent>

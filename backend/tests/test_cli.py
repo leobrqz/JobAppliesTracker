@@ -289,3 +289,50 @@ def test_init_is_idempotent(cli, sqlite_db: Path):
         templates = connection.execute("SELECT COUNT(*) FROM platform_template").fetchone()[0]
     assert platforms == 6
     assert templates == 5
+
+
+def test_cli_rejects_invalid_stages_and_manages_stage_config(cli):
+    invalid_add = cli("add", "--role", "X", "--stage", "teleport")
+    assert invalid_add.returncode == 1
+    assert "stage must be one of" in invalid_add.stderr
+
+    created = json.loads(cli("add", "--role", "Backend", "--json").stdout)
+    invalid_move = cli("move", str(created["id"]), "teleport")
+    assert invalid_move.returncode == 1
+    assert "stage must be one of" in invalid_move.stderr
+
+    custom = json.loads(cli("stage-add", "--name", "Team Fit", "--json").stdout)
+    assert custom["name"] == "team fit"
+
+    renamed = json.loads(
+        cli("stage-edit", str(custom["id"]), "--name", "Culture Fit", "--json").stdout
+    )
+    assert renamed["name"] == "culture fit"
+
+    stages = json.loads(cli("stages", "--json").stdout)
+    assert [row["name"] for row in stages][-1] == "culture fit"
+
+    order = [row["id"] for row in stages]
+    order.reverse()
+    reordered = json.loads(cli("stage-order", *[str(value) for value in order], "--json").stdout)
+    assert [row["id"] for row in reordered] == order
+
+    removed = cli("stage-rm", str(custom["id"]), "--yes")
+    assert removed.returncode == 0, removed.stderr
+
+
+def test_cli_rejects_appointment_ending_before_it_starts(cli):
+    result = cli(
+        "appointment-add",
+        "--title",
+        "Interview",
+        "--type",
+        "interview",
+        "--starts-at",
+        "2026-12-20T11:00:00",
+        "--ends-at",
+        "2026-12-20T10:00:00",
+    )
+    assert result.returncode == 1
+    assert "later than starts_at" in result.stderr
+    assert json.loads(cli("appointments", "--json").stdout) == []

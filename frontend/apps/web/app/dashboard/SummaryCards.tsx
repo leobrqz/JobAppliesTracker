@@ -34,7 +34,13 @@ export function SummaryCards() {
     return <p className="text-sm text-destructive">Failed to load summary: {error}</p>
   }
 
-  const summary = data as typeof data & { total_offers: number; total_rejections: number }
+  const summary = data as typeof data & {
+    total_offers: number
+    total_rejections: number
+    conversion_rate?: number
+    total_no_response?: number
+    avg_days_to_response?: number | null
+  }
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -46,6 +52,10 @@ export function SummaryCards() {
           <p className="text-3xl font-bold">{summary.total_applications}</p>
           <Separator className="my-3" />
           <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">Saved to apply</span>
+              <span className="font-medium">{summary.total_saved ?? 0}</span>
+            </div>
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">Offers</span>
               <span className="font-medium">{summary.total_offers ?? 0}</span>
@@ -64,6 +74,25 @@ export function SummaryCards() {
         </CardHeader>
         <CardContent>
           <p className="text-3xl font-bold">{summary.response_rate}%</p>
+          <Separator className="my-3" />
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-4 text-sm">
+              <span className="text-muted-foreground">Offer conversion</span>
+              <span className="font-medium">{summary.conversion_rate ?? 0}%</span>
+            </div>
+            <div className="flex items-center justify-between gap-4 text-sm">
+              <span className="text-muted-foreground">No response yet</span>
+              <span className="font-medium">{summary.total_no_response ?? 0}</span>
+            </div>
+            <div className="flex items-center justify-between gap-4 text-sm">
+              <span className="text-muted-foreground">Avg. time to first reply</span>
+              <span className="font-medium">
+                {summary.avg_days_to_response == null
+                  ? "No data yet"
+                  : `${summary.avg_days_to_response}d`}
+              </span>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
