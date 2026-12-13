@@ -28,6 +28,12 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "pydantic-evals==2.81.0"]
+observability = [
+  "logfire",
+  "opentelemetry-api",
+  "opentelemetry-sdk",
+  "opentelemetry-exporter-otlp-proto-grpc",
+]
 
 [project.scripts]
 jat = "app.cli:main"

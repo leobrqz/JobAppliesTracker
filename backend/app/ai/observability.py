@@ -36,6 +36,10 @@ from __future__ import annotations
 
 import os
 import time
+from functools import lru_cache
+from pathlib import Path
+
+from dotenv import dotenv_values
 
 __all__ = ["instrument"]
 
@@ -48,15 +52,37 @@ _ERROR_TYPE = "error.type"
 _SPAN_NAME = "http.server.request"
 
 _ENABLED_VALUES = {"1", "true", "yes", "on", "enable", "enabled"}
+_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+_OBSERVABILITY_ENV = {
+    "JAT_OBSERVABILITY",
+    "JAT_OBSERVABILITY_SERVICE",
+    "LOGFIRE_TOKEN",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+}
+
+
+@lru_cache(maxsize=1)
+def _dotenv() -> dict[str, str | None]:
+    """Read the backend's local settings without exporting them or logging them."""
+    values = dotenv_values(_ENV_FILE)
+    return {name: values.get(name) for name in _OBSERVABILITY_ENV}
+
+
+def _env(name: str, default: str = "") -> str:
+    """Environment overrides backend/.env while preserving blank overrides."""
+    if name in os.environ:
+        return os.environ[name]
+    value = _dotenv().get(name)
+    return value if isinstance(value, str) else default
 
 
 def _enabled() -> bool:
     """Return True only when observability was explicitly enabled."""
-    if os.getenv("JAT_OBSERVABILITY", "").strip().lower() in _ENABLED_VALUES:
+    if _env("JAT_OBSERVABILITY").strip().lower() in _ENABLED_VALUES:
         return True
-    if os.getenv("LOGFIRE_TOKEN", "").strip():
+    if _env("LOGFIRE_TOKEN").strip():
         return True
-    if os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip():
+    if _env("OTEL_EXPORTER_OTLP_ENDPOINT").strip():
         return True
     return False
 
@@ -74,19 +100,19 @@ def _route_template(request) -> str:
 
 
 def _configure_logfire() -> bool:
-    """Configure Logfire when it is installed and a token is configured.
-
-    Logfire handles prompt/secret redaction for its own auto-instrumentation,
-    but this module still emits only the small allow-list of attributes above.
-    """
+    """Configure Logfire; the middleware below emits only allow-listed fields."""
     try:
         import logfire  # noqa: F401  (lazy import)
     except ImportError:
         return False
     try:
+        token = _env("LOGFIRE_TOKEN").strip()
+        if token:
+            # Logfire reads this standard variable; don't print or attach it to spans.
+            os.environ.setdefault("LOGFIRE_TOKEN", token)
         logfire.configure(
             send_to_logfire="if-token-present",
-            service_name=os.getenv("JAT_OBSERVABILITY_SERVICE", "jobappliestracker"),
+            service_name=_env("JAT_OBSERVABILITY_SERVICE", "jobappliestracker"),
         )
         return True
     except Exception:  # noqa: BLE001 - observability must never break the app
@@ -106,7 +132,7 @@ def _build_meter():
         return None, None, None
 
     readers = []
-    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
+    endpoint = _env("OTEL_EXPORTER_OTLP_ENDPOINT").strip()
     if endpoint:
         try:
             from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import (
@@ -115,10 +141,13 @@ def _build_meter():
 
             readers.append(
                 PeriodicExportingMetricReader(
-                    OTLPMetricExporter(endpoint=endpoint, insecure=True)
+                    OTLPMetricExporter(
+                        endpoint=endpoint,
+                        insecure=endpoint.lower().startswith("http://"),
+                    )
                 )
             )
-        except ImportError:
+        except Exception:  # noqa: BLE001 - exporter setup must not affect startup
             pass
     if not readers:
         # Local console output is the only fallback and is explicitly opt-in.
@@ -157,7 +186,7 @@ def _build_tracer(logfire_ready: bool):
         # Logfire has already configured the global tracer provider.
         return trace.get_tracer("jobappliestracker")
 
-    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
+    endpoint = _env("OTEL_EXPORTER_OTLP_ENDPOINT").strip()
     if not endpoint:
         return None
     try:
@@ -170,7 +199,10 @@ def _build_tracer(logfire_ready: bool):
     try:
         provider = TracerProvider()
         provider.add_span_processor(
-            BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, insecure=True))
+            BatchSpanProcessor(OTLPSpanExporter(
+                endpoint=endpoint,
+                insecure=endpoint.lower().startswith("http://"),
+            ))
         )
         trace.set_tracer_provider(provider)
         return trace.get_tracer("jobappliestracker")
@@ -191,7 +223,10 @@ def instrument(app) -> None:
     app._jat_observability_installed = True
 
     logfire_ready = _configure_logfire()
-    _meter, counter, histogram = _build_meter()
+    try:
+        _meter, counter, histogram = _build_meter()
+    except Exception:  # noqa: BLE001 - observability must never break startup
+        _meter, counter, histogram = None, None, None
     tracer = _build_tracer(logfire_ready)
 
     # Local fallback aggregation so the feature still works with no OTEL SDK.
@@ -211,39 +246,52 @@ def instrument(app) -> None:
 
     @app.middleware("http")
     async def _observe(request, call_next):
-        route = _route_template(request)
         start = time.perf_counter()
         span = None
         if tracer is not None:
             try:
                 span = tracer.start_span(
                     _SPAN_NAME,
-                    attributes={_METHOD: request.method, _ROUTE: route},
+                    attributes={_METHOD: request.method},
                 )
             except Exception:  # noqa: BLE001
                 span = None
         try:
             response = await call_next(request)
         except Exception as error:
+            route = _route_template(request)
             duration_ms = (time.perf_counter() - start) * 1000
             record(route, request.method, 500, duration_ms)
             if span is not None:
                 try:
+                    span.set_attribute(_ROUTE, route)
                     span.set_attribute(_STATUS, 500)
                     span.set_attribute(_DURATION, round(duration_ms, 3))
                     # Exception messages can contain PII; export only the class.
                     span.set_attribute(_ERROR_TYPE, type(error).__name__)
+                except Exception:  # noqa: BLE001 - a telemetry failure must not mask app errors
+                    pass
                 finally:
-                    span.end()
+                    try:
+                        span.end()
+                    except Exception:  # noqa: BLE001
+                        pass
             raise
+        route = _route_template(request)
         duration_ms = (time.perf_counter() - start) * 1000
         record(route, request.method, response.status_code, duration_ms)
         if span is not None:
             try:
+                span.set_attribute(_ROUTE, route)
                 span.set_attribute(_STATUS, response.status_code)
                 span.set_attribute(_DURATION, round(duration_ms, 3))
+            except Exception:  # noqa: BLE001 - telemetry must never affect the response
+                pass
             finally:
-                span.end()
+                try:
+                    span.end()
+                except Exception:  # noqa: BLE001
+                    pass
         return response
 
     return None

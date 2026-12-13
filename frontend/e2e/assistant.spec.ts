@@ -153,7 +153,12 @@ test("compares selected resumes and revises a specific draft before saving", asy
     })
   )
   let count = 0
-  const streamRequests: Record<string, any>[] = []
+  const streamRequests: {
+    resume_ids: number[]
+    thread?: string
+    draft_id?: number
+    messages: { role: string; parts: { type: string; text: string }[] }[]
+  }[] = []
   const draft = {
     question: "Rewrite this",
     answer: "Done",
