@@ -243,7 +243,7 @@ def test_match_job_returns_dimensioned_report(db) -> None:
     # A matching work mode produces a non-null preference score.
     assert dimensions["preferences"]["score"] is not None
     assert dimensions["preferences"]["score"] == 100
-    assert report["job"]["salary"] == "Listed"
+    assert "salary" not in report["job"]
     serialized = json.dumps(report)
     assert "90000" not in serialized
     assert "100000" not in serialized

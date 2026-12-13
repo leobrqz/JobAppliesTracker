@@ -125,7 +125,6 @@ export interface MatchJob {
   seniority: string
   work_mode: string | null
   contract_type: string | null
-  salary: string
   status: string
   current_stage: string
   platform: string | null

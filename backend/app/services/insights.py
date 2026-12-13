@@ -824,11 +824,6 @@ def _salary_matches(candidate: str, job_salary: Decimal) -> bool:
     return candidate_number <= job_number * 1.15
 
 
-def _salary_visibility(job: Application) -> str:
-    """Keep the match payload compatible without exposing compensation amounts."""
-    return "Listed" if job.salary is not None else "Not listed"
-
-
 def _coverage_dimension(job: Application, cv_text: str, full: bool) -> dict:
     description = (job.job_description or "") + " " + (job.job_title or "")
     terms = extract(description)
@@ -908,7 +903,6 @@ def _job_brief(job: Application, platform_names: dict) -> dict:
         "seniority": _seniority_label(job.seniority),
         "work_mode": job.work_mode,
         "contract_type": job.contract_type,
-        "salary": _salary_visibility(job),
         "status": job.status,
         "current_stage": job.current_stage,
         "platform": platform_names.get(job.platform_id),

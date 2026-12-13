@@ -130,6 +130,17 @@ def test_cli_analytics_use_current_services(cli, sqlite_db: Path):
     assert history.returncode == 0, history.stderr
     assert json.loads(history.stdout)[0]["question"] == "How would you optimize this query?"
 
+    human_overview = cli("insights")
+    assert "Pipeline overview" in human_overview.stdout
+    assert not human_overview.stdout.lstrip().startswith("{")
+    human_match = cli("match", str(job_id))
+    assert "Match: Backend Engineer" in human_match.stdout
+    assert "Overall:" in human_match.stdout
+    assert not human_match.stdout.lstrip().startswith("{")
+    human_history = cli("interviews", "--job", str(job_id))
+    assert "Interview history:" in human_history.stdout
+    assert "How would you optimize this query?" not in human_history.stdout
+
 
 def test_cli_decisions_require_the_reviewed_version(cli, sqlite_db: Path):
     turn_id = _insert_turn(

@@ -122,11 +122,43 @@ def turns_payload(db, thread: UUID) -> list[dict]:
 
 
 def _emit(payload: object, args) -> None:
-    """Print analytics output; the shapes are dicts/lists of primitives."""
+    """Print concise human summaries; JSON retains the complete API payload."""
     if args.json:
         write_json(payload)
-    else:
-        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return
+    if isinstance(payload, dict) and isinstance(payload.get("summary"), dict):
+        summary = payload["summary"]
+        print("Pipeline overview")
+        print(f"Applications: {summary.get('total_applications', 0)}; sample: {summary.get('sample_size', 0)}")
+        print(f"Responses: {summary.get('responses', 0)} ({_percent(summary.get('response_rate'))})")
+        print(f"Interviews: {summary.get('interviews', 0)} ({_percent(summary.get('interview_rate'))})")
+        print(f"Offers: {summary.get('offers', 0)} ({_percent(summary.get('offer_rate'))})")
+        print(f"Saved roles: {summary.get('total_saved', 0)}")
+        return
+    if isinstance(payload, dict) and isinstance(payload.get("dimensions"), list):
+        job = payload.get("job") or {}
+        resume = payload.get("resume") or {}
+        title = " · ".join(part for part in (job.get("job_title"), job.get("company")) if part)
+        print(f"Match: {title or 'Job'}")
+        print(f"Overall: {_percent(payload.get('overall_score'))} ({payload.get('verdict', 'not enough data')})")
+        print(f"CV: {resume.get('name') or 'profile data'}")
+        for dimension in payload["dimensions"]:
+            print(f"{dimension.get('label', dimension.get('key', 'Dimension'))}: {_percent(dimension.get('score'))}")
+        return
+    if isinstance(payload, list):
+        scores = [item["score"] for item in payload if isinstance(item, dict) and item.get("score") is not None]
+        average = sum(scores) / len(scores) if scores else None
+        print(f"Interview history: {len(payload)} questions; {len(scores)} scored; average: {_score(average)}")
+        return
+    print("No summary available.")
+
+
+def _percent(value) -> str:
+    return "n/a" if value is None else f"{value:g}%"
+
+
+def _score(value) -> str:
+    return "n/a" if value is None else f"{value:g}/5"
 
 
 def _print_turns_result(result, args) -> None:
