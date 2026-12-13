@@ -88,10 +88,21 @@ def _origin_parts(value: str) -> tuple[str, str] | None:
         parsed = urlsplit(value)
     except ValueError:
         return None
-    if not parsed.scheme or not parsed.hostname:
+    if (
+        not parsed.scheme
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+    ):
         return None
     hostname = parsed.hostname.lower()
-    port = parsed.port
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
     netloc = hostname if port is None else f"{hostname}:{port}"
     return hostname, f"{parsed.scheme.lower()}://{netloc}"
 
@@ -139,14 +150,18 @@ def _is_extension_origin(value: str | None) -> bool:
         parsed = urlsplit(value)
     except ValueError:
         return False
-    extension_id = (parsed.hostname or "").lower()
+    try:
+        extension_id = (parsed.hostname or "").lower()
+        port = parsed.port
+    except ValueError:
+        return False
     return (
         parsed.scheme.lower() == EXTENSION_SCHEME
         and len(extension_id) == 32
         and all("a" <= char <= "p" for char in extension_id)
         and parsed.username is None
         and parsed.password is None
-        and parsed.port is None
+        and port is None
         and parsed.path == ""
         and not parsed.query
         and not parsed.fragment

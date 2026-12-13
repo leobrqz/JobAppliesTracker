@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JobAppliesTracker</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="top">
+      <img class="logo" src="../icons/icon32.png" alt="" width="22" height="22" />
+      <h1 class="brand">JobAppliesTracker</h1>
+      <span id="status" class="status" title="Connection status" role="status"></span>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab is-active" data-view="capture" role="tab" aria-selected="true">Capture</button>
+      <button class="tab" data-view="apply" role="tab" aria-selected="false">Apply</button>
+      <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings</button>
+    </nav>
+
+    <main>
+      <!-- Capture -->
+      <section id="view-capture" class="view is-active" role="tabpanel">
+        <div id="capture-start" class="stack">
+          <p class="muted" id="capture-tab-info">Reading the current tab…</p>
+          <button id="btn-capture" class="btn btn-primary btn-block">Read this page</button>
+          <p class="muted small">Extracts the job from the page you are viewing. Public job listings only — nothing leaves your computer.</p>
+        </div>
+
+        <div id="capture-form" class="stack hidden">
+          <div class="field">
+            <label for="f-title">Job title</label>
+            <input id="f-title" type="text" maxlength="255" autocomplete="off" />
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="f-company">Company</label>
+              <input id="f-company" type="text" maxlength="255" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="f-platform">Platform</label>
+              <select id="f-platform"></select>
+            </div>
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="f-location">Location</label>
+              <input id="f-location" type="text" maxlength="255" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="f-workmode">Work mode</label>
+              <select id="f-workmode">
+                <option value="">Not set</option>
+                <option value="remote">Remote</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="onsite">On-site</option>
+              </select>
+            </div>
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="f-contract">Contract</label>
+              <input id="f-contract" type="text" maxlength="120" autocomplete="off" placeholder="Full-time" />
+            </div>
+            <div class="field">
+              <label for="f-seniority">Seniority</label>
+              <input id="f-seniority" type="text" maxlength="120" autocomplete="off" />
+            </div>
+          </div>
+          <div class="row3">
+            <div class="field">
+              <label for="f-salary">Salary</label>
+              <input id="f-salary" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" />
+            </div>
+            <div class="field">
+              <label for="f-currency">Currency</label>
+              <input id="f-currency" type="text" maxlength="3" autocomplete="off" placeholder="USD" />
+            </div>
+            <div class="field">
+              <label for="f-payperiod">Pay period</label>
+              <select id="f-payperiod">
+                <option value="">Not set</option>
+                <option value="annual">Annual</option>
+                <option value="monthly">Monthly</option>
+                <option value="hourly">Hourly</option>
+              </select>
+            </div>
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="f-status">Status</label>
+              <select id="f-status">
+                <option value="saved">Saved</option>
+                <option value="active">Active</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-date">Saved on</label>
+              <input id="f-date" type="date" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="f-description">Job description</label>
+            <textarea id="f-description" rows="6" placeholder="Pasted automatically from the page"></textarea>
+          </div>
+
+          <div id="dup-box" class="dup hidden"></div>
+
+          <div id="match-box" class="match hidden">
+            <button id="btn-match" class="btn btn-ghost btn-block">Check profile fit</button>
+          </div>
+
+          <div class="row-actions">
+            <button id="btn-back" class="btn btn-ghost">Back</button>
+            <button id="btn-save" class="btn btn-primary">Save job</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Apply -->
+      <section id="view-apply" class="view" role="tabpanel">
+        <div id="apply-empty" class="stack">
+          <p class="muted">No saved application matches this page yet. Capture the job first, then come back to link a resume and mark it applied.</p>
+        </div>
+
+        <div id="apply-card" class="stack hidden">
+          <div class="apply-head">
+            <div class="apply-title"><span id="a-title">—</span></div>
+            <div class="apply-sub muted small"><span id="a-company">—</span></div>
+            <span id="a-status" class="pill"></span>
+          </div>
+
+          <div class="field">
+            <label for="a-resume">Resume sent</label>
+            <select id="a-resume">
+              <option value="">None linked</option>
+            </select>
+            <p class="muted small">Links a saved resume from your library to this application.</p>
+          </div>
+
+          <button id="btn-fill" class="btn btn-primary btn-block">Fill this form…</button>
+          <p class="muted small">Opens a panel where you choose which safe fields to fill. Nothing is submitted.</p>
+          <button id="btn-attach" class="btn btn-ghost btn-block" disabled>Attach linked resume</button>
+          <p class="muted small">Attaching is explicit. The job site may upload a file as soon as it is attached; the extension never submits the form.</p>
+
+          <div class="confirm hidden" id="mark-confirm">
+            <p class="muted small">Mark this application as applied today?</p>
+            <div class="row-actions">
+              <button id="btn-mark-cancel" class="btn btn-ghost">Cancel</button>
+              <button id="btn-mark-yes" class="btn btn-primary">Yes, mark as applied</button>
+            </div>
+          </div>
+          <button id="btn-mark" class="btn btn-ghost btn-block">Mark as applied</button>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section id="view-settings" class="view" role="tabpanel">
+        <div class="stack">
+          <div class="field">
+            <label for="s-origin">Local API URL</label>
+            <input id="s-origin" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:43822" />
+            <p class="muted small">Point to your JobAppliesTracker API. Loopback (127.0.0.1 / localhost) only; the token is never sent anywhere else.</p>
+          </div>
+          <div class="field">
+            <label for="s-token">Token</label>
+            <input id="s-token" type="password" autocomplete="off" placeholder="Bearer token from JobAppliesTracker" />
+            <p class="muted small">Generate this token in JobAppliesTracker, then paste it here to pair the extension.</p>
+          </div>
+          <div class="row-actions">
+            <button id="btn-save-settings" class="btn btn-primary">Save</button>
+            <button id="btn-test" class="btn btn-ghost">Test connection</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span id="toast" class="toast" role="status" aria-live="polite"></span>
+    </footer>
+
+    <script src="../lib/api.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

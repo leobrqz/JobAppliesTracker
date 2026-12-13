@@ -18,7 +18,7 @@ if not any(
     app.include_router(extension_router)
 
 UI_ORIGIN = "http://localhost:3000"
-EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopqrstuvwxyzabcdef"
+EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 
 
 @pytest.fixture()
@@ -144,6 +144,24 @@ def test_health_requires_token_and_loopback_host(client: TestClient):
     )
     assert wrong_host.status_code == 403
 
+    wildcard_host = client.get(
+        "/api/extension/health",
+        headers={**_extension_headers(token), "Host": "0.0.0.0:8000"},
+    )
+    assert wildcard_host.status_code == 403
+
+    userinfo_host = client.get(
+        "/api/extension/health",
+        headers={**_extension_headers(token), "Host": "example.com@127.0.0.1:8000"},
+    )
+    assert userinfo_host.status_code == 403
+
+    malformed_extension_origin = client.get(
+        "/api/extension/health",
+        headers=_extension_headers(token, origin="chrome-extension://abcdefghijklmnopqrstuvwxyzabcdef.attacker"),
+    )
+    assert malformed_extension_origin.status_code == 403
+
 
 def test_extension_allowlist_is_explicit(client: TestClient):
     token = _pair(client)
@@ -157,6 +175,8 @@ def test_extension_allowlist_is_explicit(client: TestClient):
     # reason to read one directly.
     assert security._is_extension_path_allowed("GET", "/api/applications/12") is False
     assert security._is_extension_path_allowed("PATCH", "/api/applications/12") is True
+    assert security._is_extension_path_allowed("GET", "/api/resumes/12/download") is True
+    assert security._is_extension_path_allowed("GET", "/api/resumes/12") is False
 
     denied = client.get("/api/applications/12", headers=headers)
     assert denied.status_code == 403
@@ -200,7 +220,7 @@ def test_match_uses_extension_description_string(client: TestClient):
         headers=headers,
         json={
             "job_description": "   ",
-            "description": "Python FastAPI SQL Docker Kubernetes",
+            "description": "<h2>Requirements</h2><p>Python FastAPI SQL Docker Kubernetes</p>",
         },
     )
     assert response.status_code == 200, response.text

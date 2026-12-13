@@ -4,6 +4,7 @@ import { PageHeader } from "../PageHeader"
 import * as React from "react"
 import { ApplicationsTablePreferencesCard } from "./ApplicationsTablePreferencesCard"
 import { DataManagementCard } from "./DataManagementCard"
+import { ExtensionCard } from "./ExtensionCard"
 import { ReminderSettingsCard } from "./ReminderSettingsCard"
 import { StagesSettingsCard } from "./StagesSettingsCard"
 import {
@@ -114,6 +115,7 @@ export default function SettingsPage() {
             "pipeline-stages": "Pipeline stages",
             "applications-table": "Table columns",
             "data-management": "Data & backups",
+            "browser-extension": "Browser extension",
             display: "Time & locale",
             "profile-sections": "Profile",
           }).map(([id, label]) => (
@@ -242,6 +244,8 @@ export default function SettingsPage() {
           <ApplicationsTablePreferencesCard />
 
           <DataManagementCard />
+
+          <ExtensionCard />
 
           <Card id="display">
             <CardHeader>

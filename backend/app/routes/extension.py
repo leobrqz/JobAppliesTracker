@@ -8,6 +8,7 @@ also guarded by the shared host/Origin checks in ``app.core.security``.
 from __future__ import annotations
 
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -38,7 +39,24 @@ router = APIRouter(prefix="/api/extension", tags=["extension"])
 
 MAX_JOB_DESCRIPTION = 50_000
 MAX_PROFILE_TEXT = 100_000
-_HTML_TAG = re.compile(r"<[^>]+>")
+
+
+class _TextOnlyHTML(HTMLParser):
+    """Extract text from bounded, untrusted page markup without regex parsing."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+
+def _plain_job_text(value: str) -> str:
+    parser = _TextOnlyHTML()
+    parser.feed(value)
+    parser.close()
+    return re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
 
 
 class PairingStatusResponse(BaseModel):
@@ -235,9 +253,9 @@ def extension_health() -> ExtensionHealthResponse:
 )
 def match_job(data: MatchRequest, db: Session = Depends(get_db)) -> MatchResponse:
     job_text = _description_text(data)
-    # Extension-extracted descriptions are sometimes HTML fragments.
-    job_text = _HTML_TAG.sub(" ", job_text)
-    job_text = re.sub(r"\s+", " ", job_text).strip()
+    # Extension-extracted descriptions are sometimes HTML fragments. The
+    # request model bounds the input before HTMLParser sees it.
+    job_text = _plain_job_text(job_text)
 
     if data.resume_id is not None:
         source_text = _resume_text(db, data.resume_id)
