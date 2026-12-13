@@ -768,10 +768,12 @@ def _preferences_dimension(job: Application, profile: dict) -> dict:
         candidate = prefs.get("salary")
         if candidate:
             matched = _salary_matches(candidate, job.salary)
-            add("salary", candidate, _format_salary(job), matched,
-                "Meets or exceeds" if matched else "Below expectation")
+            # Compare the private expectation internally, but never put either
+            # exact amount into a report that may be printed or sent to an LLM.
+            add("salary", None, None, matched,
+                "Within 15% of profile expectation" if matched else "Below profile expectation")
         else:
-            add("salary", None, _format_salary(job), None, "No expectation recorded")
+            add("salary", None, None, None, "No expectation recorded")
 
     comparable = [signal for signal in signals if signal["matched"] is not None]
     if not comparable:
@@ -784,8 +786,18 @@ def _preferences_dimension(job: Application, profile: dict) -> dict:
     matched_count = sum(1 for signal in comparable if signal["matched"])
     score = round(matched_count / len(comparable) * 100)
     summary = f"{matched_count} of {len(comparable)} stated preferences match this job."
-    evidence = [f"{s['signal'].replace('_', ' ')}: {s['candidate']}" for s in comparable if s["matched"]]
-    gaps = [f"{s['signal'].replace('_', ' ')}: job is {s['job']}" for s in comparable if not s["matched"]]
+    evidence = []
+    gaps = []
+    for signal in comparable:
+        if signal["signal"] == "salary":
+            (evidence if signal["matched"] else gaps).append(
+                "Listed compensation is within 15% of the profile expectation."
+                if signal["matched"] else "Listed compensation is below the profile expectation."
+            )
+        elif signal["matched"]:
+            evidence.append(f"{signal['signal'].replace('_', ' ')}: {signal['candidate']}")
+        else:
+            gaps.append(f"{signal['signal'].replace('_', ' ')}: job is {signal['job']}")
     missing = [f"No {s['signal'].replace('_', ' ')} preference recorded" for s in signals if s["matched"] is None]
     return _dimension("preferences", "Personal preferences", 10, score, summary,
                       evidence=evidence, gaps=gaps, missing=missing)
@@ -812,12 +824,9 @@ def _salary_matches(candidate: str, job_salary: Decimal) -> bool:
     return candidate_number <= job_number * 1.15
 
 
-def _format_salary(job: Application) -> str:
-    if job.salary is None:
-        return "—"
-    currency = job.salary_currency or ""
-    period = f"/{job.pay_period}" if job.pay_period else ""
-    return f"{currency} {job.salary:g}{period}".strip()
+def _salary_visibility(job: Application) -> str:
+    """Keep the match payload compatible without exposing compensation amounts."""
+    return "Listed" if job.salary is not None else "Not listed"
 
 
 def _coverage_dimension(job: Application, cv_text: str, full: bool) -> dict:
@@ -899,7 +908,7 @@ def _job_brief(job: Application, platform_names: dict) -> dict:
         "seniority": _seniority_label(job.seniority),
         "work_mode": job.work_mode,
         "contract_type": job.contract_type,
-        "salary": _format_salary(job),
+        "salary": _salary_visibility(job),
         "status": job.status,
         "current_stage": job.current_stage,
         "platform": platform_names.get(job.platform_id),

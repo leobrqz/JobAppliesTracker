@@ -139,6 +139,16 @@ GENERIC_TECH: list[tuple[str, str]] = [
      "Name concrete sources, recent topics and how you applied something new."),
     ("Walk me through a project you are most proud of.",
      "Cover the goal, your specific contribution, the hard parts and the outcome."),
+    ("How would you investigate a performance problem in a system you did not build?",
+     "Start with impact and measurements, narrow down the bottleneck, test a hypothesis and verify the fix."),
+    ("How do you approach making a change in an unfamiliar codebase?",
+     "Explain how you map the architecture, find conventions and tests, then make and validate a focused change."),
+    ("Describe a technical trade-off you made and how you chose between options.",
+     "State the constraints, alternatives and decision criteria, then explain the outcome and what you learned."),
+    ("How do you balance code quality with a tight delivery deadline?",
+     "Describe how you assess risk, agree on scope, protect critical checks and track any deferred work."),
+    ("What would you do when a production dependency starts failing intermittently?",
+     "Cover confirming the failure, protecting users, timeouts or fallback behavior, communication and follow-up."),
 ]
 
 BEHAVIORAL_BANK: list[tuple[str, str]] = [
@@ -226,10 +236,13 @@ def _interleave(pools: list[list[tuple[str, str]]], count: int) -> list[tuple[st
 
 
 def _offline_questions(kind: str, description: str, profile: str, count: int) -> list[dict]:
+    count = min(max(count, 1), 8)
     topics = _detect_topics(description, profile)
     if kind == "behavioral":
         chosen: list[tuple[str, str]] = BEHAVIORAL_BANK[:count]
-        return [_as_question("behavioral", "Behavioral", q, g) for q, g in chosen]
+        return _unique_question_items(
+            [_as_question("behavioral", "Behavioral", q, g) for q, g in chosen], count
+        )
     if kind == "mixed":
         tech = _offline_questions("technical", description, profile, (count + 1) // 2)
         beh = _offline_questions("behavioral", description, profile, count - len(tech))
@@ -239,17 +252,38 @@ def _offline_questions(kind: str, description: str, profile: str, count: int) ->
                 merged.append(tech[i])
             if i < len(beh):
                 merged.append(beh[i])
-        return merged[:count]
+        return _unique_question_items(merged, count)
     pools = [(topic, TECH_BANK[topic]) for topic in topics if topic in TECH_BANK]
     if not pools:
         chosen = [("General", q, g) for q, g in GENERIC_TECH[:count]]
-        return [_as_question("technical", *item) for item in chosen]
+        return _unique_question_items(
+            [_as_question("technical", *item) for item in chosen], count
+        )
     picked = _interleave([[(topic, q, g) for q, g in bank] for topic, bank in pools], count)
-    fallback = 0
-    while len(picked) < count and fallback < len(GENERIC_TECH):
-        picked.append(("General", *GENERIC_TECH[fallback]))
-        fallback += 1
-    return [_as_question("technical", *item) for item in picked]
+    seen = {re.sub(r"\W+", " ", question.casefold()).strip() for _, question, _ in picked}
+    for question, guidance in GENERIC_TECH:
+        key = re.sub(r"\W+", " ", question.casefold()).strip()
+        if len(picked) >= count:
+            break
+        if key not in seen:
+            picked.append(("General", question, guidance))
+            seen.add(key)
+    return _unique_question_items(
+        [_as_question("technical", *item) for item in picked], count
+    )
+
+
+def _unique_question_items(items: list[dict], count: int) -> list[dict]:
+    unique: list[dict] = []
+    seen: set[str] = set()
+    for item in items:
+        key = re.sub(r"\W+", " ", item["question"].casefold()).strip()
+        if key and key not in seen:
+            unique.append(item)
+            seen.add(key)
+        if len(unique) == count:
+            break
+    return unique
 
 
 def _as_question(kind: str, topic: str, question: str, guidance: str) -> dict:

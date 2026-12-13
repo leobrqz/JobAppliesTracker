@@ -99,6 +99,57 @@ def test_pairing_requires_a_trusted_ui_origin(client: TestClient):
     assert trusted.status_code == 200
 
 
+def test_ui_referer_paths_allow_writes_but_origin_stays_strict(client: TestClient):
+    referer_headers = {
+        "Referer": "http://localhost:3000/settings/security?panel=extension",
+    }
+
+    write = client.put(
+        "/api/profile-about-me/",
+        headers=referer_headers,
+        json={"description": "Updated from the local settings page"},
+    )
+    assert write.status_code == 200, write.text
+
+    pairing = client.post("/api/extension/pairing", headers=referer_headers)
+    assert pairing.status_code == 200, pairing.text
+    assert pairing.json()["paired"] is True
+
+    path_in_origin = client.put(
+        "/api/profile-about-me/",
+        headers={"Origin": "http://localhost:3000/settings", **referer_headers},
+        json={"description": "Should be rejected"},
+    )
+    assert path_in_origin.status_code == 403
+
+    credentialed_origin = client.put(
+        "/api/profile-about-me/",
+        headers={"Origin": "http://user@localhost:3000"},
+        json={"description": "Should be rejected"},
+    )
+    assert credentialed_origin.status_code == 403
+
+    wrong_origin_port = client.put(
+        "/api/profile-about-me/",
+        headers={"Origin": "http://localhost:3001"},
+        json={"description": "Should be rejected"},
+    )
+    assert wrong_origin_port.status_code == 403
+
+    wrong_port = client.put(
+        "/api/profile-about-me/",
+        headers={"Referer": "http://localhost:3001/settings?panel=extension"},
+        json={"description": "Should be rejected"},
+    )
+    assert wrong_port.status_code == 403
+
+    credentialed = client.post(
+        "/api/extension/pairing",
+        headers={"Referer": "http://user@localhost:3000/settings?panel=extension"},
+    )
+    assert credentialed.status_code == 403
+
+
 def test_extension_cannot_manage_pairing_even_with_a_token(client: TestClient):
     blocked = client.post(
         "/api/extension/pairing", headers={"Origin": EXTENSION_ORIGIN}

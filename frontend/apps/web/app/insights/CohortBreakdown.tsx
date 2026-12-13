@@ -38,7 +38,6 @@ interface CohortRow {
   id: string
   label: string
   cohort: CohortItem
-  note?: string
   patch: OverviewFilters | null
 }
 
@@ -61,9 +60,6 @@ function buildRows(
       id: `resume-${item.resume_id ?? "none"}`,
       label: item.name || (item.has_resume ? "Resume" : "No resume attached"),
       cohort: item,
-      note: item.avg_days_to_response != null
-        ? `${formatDays(item.avg_days_to_response)} to first reply`
-        : undefined,
       patch: item.resume_id != null ? { resume_id: item.resume_id } : null,
     }))
   }
@@ -118,6 +114,10 @@ export function CohortBreakdown({ data, filters, onDrill }: Props) {
   const rows = useMemo(() => buildRows(dimension, data), [dimension, data])
   const chartRows = rows.slice(0, CHART_LIMIT)
   const chartHeight = Math.max(210, chartRows.length * 46 + 40)
+  const drillToChartRow = (_entry: unknown, index: number) => {
+    const patch = chartRows[index]?.patch
+    if (patch) onDrill(patch)
+  }
 
   return (
     <Card>
@@ -127,8 +127,7 @@ export function CohortBreakdown({ data, filters, onDrill }: Props) {
           Rates by cohort
         </CardTitle>
         <CardDescription>
-          Response, interview and offer rates. Every rate uses the cohort&apos;s own
-          applications as the sample size.
+          Select a cohort to filter the pipeline.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -197,44 +196,44 @@ export function CohortBreakdown({ data, filters, onDrill }: Props) {
                       fontSize: 12,
                     }}
                     cursor={{ fill: "var(--muted)" }}
-                    formatter={(value, name) => [
-                      formatPercent(Number(value)),
-                      name,
-                    ]}
+                    content={({ active: tooltipActive, payload }) => {
+                      const row = payload?.[0]?.payload as CohortRow | undefined
+                      if (!tooltipActive || !row) return null
+                      return (
+                        <div className="grid gap-1 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-md">
+                          <strong>{row.label}</strong>
+                          <span>Sample: {row.cohort.sample_size}</span>
+                          <span>Response: {formatPercent(row.cohort.response_rate)}</span>
+                          <span>Interview: {formatPercent(row.cohort.interview_rate)}</span>
+                          <span>Offer: {formatPercent(row.cohort.offer_rate)}</span>
+                        </div>
+                      )
+                    }}
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Bar
-                    dataKey="response_rate"
+                    dataKey="cohort.response_rate"
                     name="Response"
                     fill="var(--chart-1)"
                     radius={[0, 4, 4, 0]}
                     maxBarSize={11}
-                    onClick={(entry) => {
-                      const row = (entry as { payload?: CohortRow }).payload
-                      if (row?.patch) onDrill(row.patch)
-                    }}
+                    onClick={drillToChartRow}
                   />
                   <Bar
-                    dataKey="interview_rate"
+                    dataKey="cohort.interview_rate"
                     name="Interview"
                     fill="var(--chart-2)"
                     radius={[0, 4, 4, 0]}
                     maxBarSize={11}
-                    onClick={(entry) => {
-                      const row = (entry as { payload?: CohortRow }).payload
-                      if (row?.patch) onDrill(row.patch)
-                    }}
+                    onClick={drillToChartRow}
                   />
                   <Bar
-                    dataKey="offer_rate"
+                    dataKey="cohort.offer_rate"
                     name="Offer"
                     fill="var(--chart-3)"
                     radius={[0, 4, 4, 0]}
                     maxBarSize={11}
-                    onClick={(entry) => {
-                      const row = (entry as { payload?: CohortRow }).payload
-                      if (row?.patch) onDrill(row.patch)
-                    }}
+                    onClick={drillToChartRow}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -269,9 +268,6 @@ export function CohortBreakdown({ data, filters, onDrill }: Props) {
                               <Badge variant="secondary">Filtered</Badge>
                             )}
                           </div>
-                          {row.note && (
-                            <span className="cohort-note">{row.note}</span>
-                          )}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {row.cohort.sample_size}

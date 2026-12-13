@@ -102,6 +102,13 @@
   font-size: 0.72rem;
   line-height: 1.6;
 }
+.insight-definition summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.insight-definition p {
+  margin-top: 4px;
+}
 .insight-two-column {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -269,12 +276,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-.cohort-note {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted-foreground);
-  font-size: 0.68rem;
 }
 @media (max-width: 1024px) {
   .insight-filter-grid {

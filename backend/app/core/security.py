@@ -83,7 +83,9 @@ def trusted_hosts() -> set[str]:
     return hosts
 
 
-def _origin_parts(value: str) -> tuple[str, str] | None:
+def _origin_parts(
+    value: str, *, allow_referer_path_query: bool = False
+) -> tuple[str, str] | None:
     try:
         parsed = urlsplit(value)
     except ValueError:
@@ -93,8 +95,7 @@ def _origin_parts(value: str) -> tuple[str, str] | None:
         or not parsed.hostname
         or parsed.username is not None
         or parsed.password is not None
-        or parsed.path
-        or parsed.query
+        or (not allow_referer_path_query and (parsed.path or parsed.query))
         or parsed.fragment
     ):
         return None
@@ -381,10 +382,10 @@ def require_trusted_ui(request: Request) -> None:
         )
 
     allowed = allowed_origins(request)
-    for value in (origin_header, referer_header):
+    for value, is_referer in ((origin_header, False), (referer_header, True)):
         if not value:
             continue
-        parsed = _origin_parts(value)
+        parsed = _origin_parts(value, allow_referer_path_query=is_referer)
         if parsed is None or parsed[1] not in allowed:
             raise HTTPException(
                 status_code=403, detail="The request came from an untrusted origin"
@@ -412,10 +413,10 @@ def enforce_trusted_origin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="The request host is not trusted")
 
     allowed = allowed_origins(request)
-    for value in (origin_header, referer_header):
+    for value, is_referer in ((origin_header, False), (referer_header, True)):
         if not value:
             continue
-        parsed = _origin_parts(value)
+        parsed = _origin_parts(value, allow_referer_path_query=is_referer)
         if parsed is None or parsed[1] not in allowed:
             raise HTTPException(
                 status_code=403, detail="The request came from an untrusted origin"

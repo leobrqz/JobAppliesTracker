@@ -81,6 +81,20 @@ def test_offline_questions_are_deterministic_and_topic_aware(client: TestClient)
     assert topics & {"Python", "Backend & APIs", "Databases & SQL"}
 
 
+@pytest.mark.parametrize("kind", ["technical", "behavioral", "mixed"])
+def test_offline_questions_fill_eight_without_job_context(client: TestClient, kind: str):
+    session = _create(client, kind=kind, application_id=None)
+    generated = client.post(
+        f"/api/interviews/{session['id']}/questions",
+        json={"count": 8, "provider": "offline"},
+    )
+    assert generated.status_code == 200, generated.text
+    questions = generated.json()["questions"]
+    assert len(questions) == 8
+    assert len({question["question"].casefold() for question in questions}) == 8
+    assert all(question["guidance"] for question in questions)
+
+
 def test_behavioral_questions_include_star_guidance(client: TestClient):
     session = _create(client, kind="behavioral")
     generated = client.post(

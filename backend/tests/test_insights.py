@@ -1,4 +1,5 @@
 from datetime import date, datetime
+import json
 from pathlib import Path
 
 import pytest
@@ -241,6 +242,13 @@ def test_match_job_returns_dimensioned_report(db) -> None:
     assert dimensions["seniority"]["score"] == 100
     # A matching work mode produces a non-null preference score.
     assert dimensions["preferences"]["score"] is not None
+    assert dimensions["preferences"]["score"] == 100
+    assert report["job"]["salary"] == "Listed"
+    serialized = json.dumps(report)
+    assert "90000" not in serialized
+    assert "100000" not in serialized
+    assert "USD" not in serialized
+    assert "annual" not in serialized
     assert isinstance(report["overall_score"], int)
 
     # The technical dimension explains which skills matched and which are gaps.
@@ -248,6 +256,16 @@ def test_match_job_returns_dimensioned_report(db) -> None:
     assert "python" in [item["label"].casefold() for item in tech["evidence"]]
     assert "kubernetes" in [item["label"].casefold() for item in tech["gaps"]]
     assert isinstance(report["missing_data"], list)
+
+    # The range comparison still affects the score without returning either amount.
+    job.salary = 50000
+    db.flush()
+    below_expectation = insights_service.match_job(db, job.id)
+    below_preferences = next(
+        dim for dim in below_expectation["dimensions"] if dim["key"] == "preferences"
+    )
+    assert below_preferences["score"] == 50
+    assert "50000" not in json.dumps(below_expectation)
 
 
 def test_match_job_handles_missing_resume_and_job(db) -> None:

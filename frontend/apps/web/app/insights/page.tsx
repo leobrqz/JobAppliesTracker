@@ -94,8 +94,8 @@ function FilterSelect({
   )
 }
 
-function durationLabel(value: number | null) {
-  return value == null ? "No response time recorded" : `Average first response: ${formatDays(value)}`
+function countLabel(value: number, singular: string, plural = `${singular}s`) {
+  return `${value} ${value === 1 ? singular : plural}`
 }
 
 function scoreFor(job: RankedJob, sort: RankSort) {
@@ -341,7 +341,7 @@ export default function InsightsPage() {
             <p className="text-xs text-muted-foreground">Pipeline metrics exclude saved roles. Saved roles appear in the match ranking below.</p>
           </div>
           <div className="flex items-center gap-2">
-            {activeFilterCount > 0 && <Badge variant="secondary">{activeFilterCount} filters</Badge>}
+            {activeFilterCount > 0 && <Badge variant="secondary">{countLabel(activeFilterCount, "filter")}</Badge>}
             <Button variant="ghost" size="sm" disabled={!activeFilterCount} onClick={clearFilters}>Clear</Button>
             <Button variant="ghost" size="icon" aria-label="Refresh insights" title="Refresh" onClick={refetch}><RefreshCw /></Button>
           </div>
@@ -374,16 +374,17 @@ export default function InsightsPage() {
       {isLoading && !data ? <p role="status" className="py-12 text-center text-sm text-muted-foreground">Loading your pipeline…</p> : data ? (
         <>
           <section className="insight-kpis" aria-label="Pipeline summary">
-            <Kpi icon={BriefcaseBusiness} label="Applications" value={String(data.summary.total_applications)} detail={`${data.summary.total_saved} saved roles are ranked separately`} />
-            <Kpi icon={TrendingUp} label="Response rate" value={formatPercent(data.summary.response_rate)} detail={`${data.summary.responses} of ${data.summary.sample_size} applications received a reply`} />
-            <Kpi icon={ChartNoAxesCombined} label="Interview rate" value={formatPercent(data.summary.interview_rate)} detail={`${data.summary.interviews} applications reached an interview or offer`} />
-            <Kpi icon={Sparkles} label="Offer rate" value={formatPercent(data.summary.offer_rate)} detail={`${data.summary.offers} offers recorded`} />
-            <Kpi icon={Clock3} label="First response" value={data.summary.avg_days_to_response == null ? "—" : formatDays(data.summary.avg_days_to_response)} detail={durationLabel(data.summary.avg_days_to_response)} />
+            <Kpi icon={BriefcaseBusiness} label="Applications" value={String(data.summary.total_applications)} detail={`${countLabel(data.summary.total_saved, "saved role")} ranked separately`} />
+            <Kpi icon={TrendingUp} label="Response rate" value={formatPercent(data.summary.response_rate)} detail={`${data.summary.responses} of ${countLabel(data.summary.sample_size, "application")} received a reply`} />
+            <Kpi icon={ChartNoAxesCombined} label="Interview rate" value={formatPercent(data.summary.interview_rate)} detail={`${countLabel(data.summary.interviews, "application")} reached an interview or offer`} />
+            <Kpi icon={Sparkles} label="Offer rate" value={formatPercent(data.summary.offer_rate)} detail={`${countLabel(data.summary.offers, "offer")} recorded`} />
+            <Kpi icon={Clock3} label="First response" value={data.summary.avg_days_to_response == null ? "—" : formatDays(data.summary.avg_days_to_response)} detail={data.summary.avg_days_to_response == null ? "No reply time recorded" : "Average time among replied applications"} />
           </section>
 
-          <div className="insight-definition" role="note">
-            Rates use the applications in each sample. {data.definitions.response} {data.definitions.interview}
-          </div>
+          <details className="insight-definition">
+            <summary>Rate definitions</summary>
+            <p>{data.definitions.response} {data.definitions.interview} {data.definitions.sample_size}</p>
+          </details>
 
           <CohortBreakdown data={data} filters={filters} onDrill={(patch) => setFilters((previous) => ({ ...previous, ...patch }))} />
 
@@ -426,7 +427,7 @@ export default function InsightsPage() {
                           <span className="truncate">{titleCase(skill.skill)}</span>
                           <span className="insight-bar-track"><span style={{ width: `${skill.postings / maximum * 100}%` }} /></span>
                           <strong className="tabular-nums">{skill.postings}</strong>
-                          <small className="text-muted-foreground">roles</small>
+                          <small className="text-muted-foreground">{skill.postings === 1 ? "role" : "roles"}</small>
                         </div>
                       )
                     })}
@@ -474,7 +475,7 @@ export default function InsightsPage() {
               <option value="coverage">CV coverage</option>
             </select>
           </label>
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><ArrowDownWideNarrow size={14} />{ranking?.count ?? 0} ranked</span>
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><ArrowDownWideNarrow size={14} />{countLabel(ranking?.count ?? 0, "role ranked", "roles ranked")}</span>
         </div>
         {rankingError && <p role="alert" className="insight-error">{rankingError}</p>}
         {rankingLoading && !ranking ? <p role="status" className="py-8 text-center text-sm text-muted-foreground">Scoring saved roles…</p> : ranking && !sortedJobs.length ? (
