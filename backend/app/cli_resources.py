@@ -7,18 +7,16 @@ function imports the backend lazily, after the CLI has set DATABASE_URL.
 from __future__ import annotations
 
 import argparse
-import base64
 import json
-from datetime import datetime
 from pathlib import Path
 
-from app.cli_support import EXIT_ERROR, EXIT_OK, EXIT_USAGE, fail, optional_text, parse_datetime, print_table
+from app.cli_support import EXIT_OK, EXIT_USAGE, fail, optional_text, parse_datetime, print_table, write_json
 from app.core.constants import MAX_RESUME_BYTES
 
 
 def _print_json_or_table(args, payload, headers, rows) -> None:
     if args.json:
-        print(json.dumps(payload, ensure_ascii=False, default=str))
+        write_json(payload)
         return
     print_table(headers, rows)
 
@@ -344,6 +342,11 @@ def _serialize_appointment(appointment) -> dict:
     }
 
 
+def _show_appointment(args, payload: dict) -> None:
+    fields = ("id", "application_id", "title", "type", "platform", "starts_at", "ends_at")
+    _print_json_or_table(args, payload, ["field", "value"], [[key, payload[key]] for key in fields])
+
+
 def _require_application(db, application_id: int | None) -> None:
     if application_id is None:
         return
@@ -393,7 +396,7 @@ def cmd_appointment_add(args) -> int:
         _require_application(db, data.application_id)
         appointment = create_appointment(db, data)
         payload = _serialize_appointment(appointment)
-    _print_json_or_table(args, payload, ["field", "value"], [[k, v if v is not None else ""] for k, v in payload.items()])
+    _show_appointment(args, payload)
     return EXIT_OK
 
 
@@ -428,7 +431,7 @@ def cmd_appointment_edit(args) -> int:
         _require_application(db, data.application_id)
         appointment = update_appointment(db, args.id, data)
         payload = _serialize_appointment(appointment)
-    _print_json_or_table(args, payload, ["field", "value"], [[k, v if v is not None else ""] for k, v in payload.items()])
+    _show_appointment(args, payload)
     return EXIT_OK
 
 

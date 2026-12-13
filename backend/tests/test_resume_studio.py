@@ -32,6 +32,11 @@ Power BI, Postgres, Excel, SQL"""
 JOB = "Requisitos: PostgreSQL e SQL.\nDiferenciais: Python e Power BI.\nBenefícios: cartão de crédito e SAP."
 
 
+def test_job_sections_handle_long_spacing_and_inline_headings():
+    posting = "Requisitos: SQL;" + " " * 12000 + "Diferenciais: Python. Benefícios: SAP."
+    assert {term.label: term.weight for term in extract(posting)} == {"SQL": 3, "Python": 1}
+
+
 def test_aliases_weights_and_evidence():
     result = analyze(extract(JOB), CV)
     found = {m["label"]: m for m in result["terms"]}

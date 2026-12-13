@@ -238,6 +238,7 @@ def ask(db: Session, data: Question):
     versions = {n.id: n.version for n in notes}
     about = contact(db, "About me")[1]
     response = {}
+    proposal = None
     for step in range(2):
         db.rollback()  # Release database resources while the provider is working.
         response = resume_ai.generate(data.provider, SYSTEM, json.dumps(context, ensure_ascii=False),
@@ -253,7 +254,6 @@ def ask(db: Session, data: Question):
                 context["lookup"] = lookup.model_dump()
                 context["search_result"] = jobs(db, lookup)
                 continue
-            proposal = None
             if action != "answer":
                 item = TOOLS[action].model_validate(args)
                 proposal = dict(action=action, values=item.model_dump(mode="json", exclude_none=True))

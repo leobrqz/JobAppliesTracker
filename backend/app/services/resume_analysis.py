@@ -55,7 +55,11 @@ def extract(job: str) -> list[Term]:
     unknown: Counter[str] = Counter()
     candidates = {}
     mode = 2
-    job = re.sub(r"(?<=[.;])\s+(?=[A-ZÀ-Ú])|(?i:(?<!\w)(?=(?:diferenciais|requisitos|preferred|benefits|benefícios|requirements|nice to have):))", "\n", job)
+    job = re.sub(r"([.;])\s++(?=[A-ZÀ-Ú])", r"\1\n", job)
+    job = re.sub(
+        r"\b(diferenciais|requisitos|preferred|benefits|benefícios|requirements|nice to have):",
+        r"\n\g<0>", job, flags=re.IGNORECASE,
+    )
     for raw in job.splitlines():
         raw = raw.strip(" \t•-–*")
         line = fold(raw)

@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
-import app.models.application_document  # noqa: F401 - register metadata
+from app.models.application_document import ApplicationDocument
 from app.core.config import settings
 from app.core.database import Base, build_engine, get_db
 from app.models.application import Application
@@ -323,6 +323,18 @@ def test_normalize_url_rejects_invalid_port():
         normalize_job_url("https://example.com:not-a-port/jobs/1")
 
 
+def test_cleanup_warning_excludes_stored_paths(monkeypatch, caplog):
+    from app.services import application_document
+
+    def unavailable(path):
+        raise OSError(path)
+
+    monkeypatch.setattr(application_document, "delete_file", unavailable)
+    application_document.delete_document_files(["private-folder/letter.pdf"])
+    assert "file cleanup failed" in caplog.text
+    assert "private-folder" not in caplog.text
+
+
 def test_deleting_application_removes_document_files(api):
     client, Session = api
     upload = client.post(
@@ -332,7 +344,6 @@ def test_deleting_application_removes_document_files(api):
     )
     assert upload.status_code == 201, upload.text
     with Session() as db:
-        from app.models.application_document import ApplicationDocument
         from app.services.application import delete_application
 
         document = db.query(ApplicationDocument).first()

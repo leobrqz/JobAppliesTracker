@@ -7,7 +7,7 @@ import re
 from datetime import date
 from pathlib import Path
 
-from app.cli_support import EXIT_ERROR, EXIT_OK, EXIT_USAGE, fail, optional_text, parse_date, print_table
+from app.cli_support import EXIT_OK, EXIT_USAGE, fail, optional_text, parse_date, print_table, write_json
 
 
 def _print_document(document, *, as_json: bool) -> None:
@@ -92,7 +92,7 @@ def cmd_capture(args) -> int:
 
         if not args.save:
             if args.json:
-                print(json.dumps(preview, ensure_ascii=False, default=str))
+                write_json(preview)
             else:
                 print_table(
                     ["field", "value"],
@@ -102,7 +102,6 @@ def cmd_capture(args) -> int:
                         ["work mode", preview["fields"].get("work_mode")],
                         ["contract", preview["fields"].get("contract_type")],
                         ["seniority", preview["fields"].get("seniority")],
-                        ["salary", preview["fields"].get("salary")],
                         ["platform", preview["fields"].get("platform_name")],
                         ["source", preview["source"]],
                         ["description", f"{len(description or '')} characters"],
@@ -156,7 +155,7 @@ def cmd_capture(args) -> int:
         application = create_application(db, data)
         payload = serialize_application(application)
     if args.json:
-        print(json.dumps(payload, ensure_ascii=False, default=str))
+        write_json(payload)
     else:
         print(f"captured application {payload['id']}: {payload['job_title']} at {payload['company'] or '—'}")
     return EXIT_OK

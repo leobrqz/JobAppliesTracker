@@ -11,6 +11,12 @@ EXIT_ERROR = 1
 EXIT_USAGE = 2
 
 
+def write_json(payload: object) -> None:
+    """Stream an explicit --json export to the caller, separate from diagnostics."""
+    json.dump(payload, sys.stdout, ensure_ascii=False, default=str)
+    sys.stdout.write("\n")
+
+
 def fail(message: str, *, as_json: bool = False, code: int = EXIT_ERROR) -> int:
     if as_json:
         print(json.dumps({"ok": False, "error": message}, ensure_ascii=False))

@@ -1,8 +1,6 @@
 import json
 from pathlib import Path
 
-import pytest
-
 
 def test_full_cli_flow(cli, sqlite_db: Path):
     created = cli(
@@ -29,6 +27,11 @@ def test_full_cli_flow(cli, sqlite_db: Path):
     application = json.loads(created.stdout)
     assert application["work_mode"] == "remote"
     assert application["salary_currency"] == "BRL"
+    assert float(application["salary"]) == 8500
+    summary = cli("show", str(application["id"]))
+    assert summary.returncode == 0, summary.stderr
+    assert "Backend Developer" in summary.stdout
+    assert "8500" not in summary.stdout
     assert application["stage"] == "application"
 
     listing = cli("list", "--q", "acme", "--json")
@@ -216,7 +219,17 @@ def test_cli_manages_companies_platforms_appointments_and_resumes(cli, sqlite_db
         ).stdout
     )
     assert appointment["application_id"] == application_id
+    summary = cli(
+        "appointment-edit", str(appointment["id"]),
+        "--meeting-url", "https://example.org/join/private-link",
+        "--notes", "private details",
+    )
+    assert summary.returncode == 0, summary.stderr
+    assert "Technical interview" in summary.stdout
+    assert "private-link" not in summary.stdout
+    assert "private details" not in summary.stdout
     listed = json.loads(cli("appointments", "--json").stdout)
+    assert listed[0]["meeting_url"].endswith("/private-link")
     assert [row["title"] for row in listed] == ["Technical interview"]
     edited_appointment = json.loads(
         cli(

@@ -20,7 +20,6 @@ from pathlib import Path
 
 from app import cli_actions, cli_assistant, cli_capture, cli_resources
 from app.cli_support import (
-    EXIT_ERROR,
     EXIT_OK,
     EXIT_USAGE,
     fail,
@@ -28,6 +27,7 @@ from app.cli_support import (
     parse_date,
     parse_datetime,
     print_table,
+    write_json,
 )
 
 _fail = fail
@@ -57,7 +57,7 @@ def _parse_salary(value: str | None) -> Decimal | None:
     try:
         return Decimal(value.replace(",", "").strip())
     except InvalidOperation:
-        raise ValueError(f"invalid salary '{value}'")
+        raise ValueError("invalid salary") from None
 
 
 def _short(value: object, limit: int = 40) -> str:
@@ -99,15 +99,18 @@ def _print_application(db, app, *, as_json: bool, include_history: bool = False)
             for entry in get_history(db, app.id)
         ]
     if as_json:
-        print(json.dumps(payload, ensure_ascii=False, default=str))
+        write_json(payload)
         return
-    rows = [[key, value] for key, value in payload.items() if key != "history"]
+    fields = ("id", "job_title", "company", "work_mode", "contract_type", "seniority",
+              "status", "stage", "applied_at", "platform", "platform_id", "company_id",
+              "resume_id", "archived_at", "created_at", "updated_at")
+    rows = [[key, payload[key]] for key in fields]
     _print_table(["field", "value"], rows)
     if include_history:
         print("\nHistory:")
         _print_table(
-            ["date", "stage", "notes"],
-            [[item["date"], item["stage"], item["notes"]] for item in payload["history"]],
+            ["date", "stage"],
+            [[item["date"], item["stage"]] for item in payload["history"]],
         )
 
 
@@ -127,7 +130,7 @@ def cmd_init(args) -> int:
     if settings.sqlite_path is not None:
         print(f"database: {settings.sqlite_path}")
     else:
-        print(f"database: {settings.database_url}")
+        print("database initialized")
     if args.seed:
         with SessionLocal() as db:
             created = _seed(db)
@@ -201,7 +204,7 @@ def cmd_list(args) -> int:
         payload = [serialize_application(application) for application in applications]
 
     if args.json:
-        print(json.dumps(payload, ensure_ascii=False))
+        write_json(payload)
         return EXIT_OK
     _print_table(
         ["id", "company", "role", "mode", "regime", "stage", "status", "applied", "platform"],
@@ -595,7 +598,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--db",
         help="SQLite file or database URL (default: DATABASE_URL or ./jobappliestracker.db)",
     )
-    parser.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    parser.add_argument("--json", action="store_true", help="export full JSON, which may include private fields")
     sub = parser.add_subparsers(dest="command")
 
     def with_common(p: argparse.ArgumentParser) -> argparse.ArgumentParser:

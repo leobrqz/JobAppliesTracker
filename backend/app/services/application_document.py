@@ -104,7 +104,7 @@ def delete_document(db: Session, document_id: int) -> bool:
     try:
         delete_file(stored_path)
     except (OSError, ValueError):
-        logger.warning("application document %s: file cleanup failed", document_id)
+        logger.warning("File cleanup failed for application document %d", document.id)
     return True
 
 
@@ -135,4 +135,4 @@ def delete_document_files(stored_paths: list[str]) -> None:
         try:
             delete_file(stored_path)
         except (OSError, ValueError):
-            logger.warning("application document file cleanup failed: %s", stored_path)
+            logger.warning("Application document file cleanup failed")

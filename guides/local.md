@@ -30,6 +30,8 @@ jat stats
 
 Use the IDs printed by your own commands. Run `jat --help` for the full list or `jat add --help` for command options. Pass `--db <path>` to work with another SQLite file.
 
+Application summaries omit compensation and interview summaries omit meeting links and notes. Use `--json` for complete records. Keep those exports out of shared logs.
+
 ### Profile and AI
 
 ```sh
