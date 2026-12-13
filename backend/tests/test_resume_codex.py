@@ -19,7 +19,7 @@ def studio(monkeypatch):
     monkeypatch.setattr(settings, "CODEX_MODEL", "")
     monkeypatch.setattr(settings, "CODEX_ENABLED", True)
     monkeypatch.setattr(codex, "executable", lambda: "codex.exe")
-    monkeypatch.setattr(resume_ai.httpx, "post", lambda *a, **k: pytest.fail("Unexpected API call"))
+    monkeypatch.setattr(resume_ai, "open_model", lambda *_: pytest.fail("Unexpected cloud provider call"))
     return TestClient(app)
 
 

@@ -1,11 +1,12 @@
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.services.resume_ai import Provider, providers, models
-from app.services import knowledge
+from app.services import canvas, knowledge
 from app.services.resume_library import Version, save_version
 from app.core.database import get_db
 from app.models.application import Application
@@ -49,7 +50,22 @@ class Review(Text):
         return language(self.job) if self.lang == "auto" else self.lang
 
 
-class Rewrite(Review):
+class CanvasInputs(Review):
+    job: str = Field(default="", max_length=100000)
+
+    def requirements(self):
+        return super().requirements() if self.job or self.terms else []
+
+    def locale(self):
+        return language(self.cv) if not self.job and self.lang == "auto" else super().locale()
+
+
+class Snapshot(canvas.Document):
+    original: CanvasInputs
+
+
+class Rewrite(CanvasInputs):
+    fragment: bool = False
     provider: Provider
     instructions: str = Field(default="", max_length=2000)
     notes: list[knowledge.Revision] = Field(default_factory=list, max_length=8)
@@ -101,13 +117,42 @@ def review(data: Review):
     return {**analyze(terms, data.cv), "lang": data.locale(), "providers": providers()}
 
 
+@router.post("/canvas/open")
+def open_canvas(data: CanvasInputs):
+    if data.job or data.terms:
+        return review(data)
+    return {"lang": data.locale(), "providers": providers(), "terms": []}
+
+
+@router.post("/canvas/layout")
+def layout(data: Export):
+    pages = []
+    export_document(data.cv, data.template, "pdf", pages=pages)
+    return pages
+
+
+@router.post("/canvas/versions", status_code=201)
+def checkpoint(data: Snapshot, db: Session = Depends(get_db)):
+    return canvas.save(db, data)
+
+
+@router.get("/canvas/versions")
+def versions(document_id: UUID | None = None, db: Session = Depends(get_db)):
+    return canvas.history(db, document_id)
+
+
+@router.get("/canvas/versions/{version_id}")
+def version(version_id: int, db: Session = Depends(get_db)):
+    return canvas.read(db, version_id)
+
+
 @router.post("/draft")
-def draft(data: Review):
+def draft(data: CanvasInputs):
     return tailor(data.cv, data.requirements(), data.locale(), data.role, data.company, data.extra)
 
 
 @router.post("/context")
-def context(data: Review, db: Session = Depends(get_db)):
+def context(data: CanvasInputs, db: Session = Depends(get_db)):
     return knowledge.relevant(db, data.role + " " + data.job, resume=True)
 
 
@@ -116,7 +161,8 @@ def edit_with_model(data: Rewrite, db: Session = Depends(get_db)):
     notes = knowledge.evidence(db, data.notes)
     db.rollback()
     return rewrite(data.cv, data.job, data.locale(), data.requirements(), data.provider,
-                   data.role, data.company, data.model, data.effort, notes, data.suggest, data.instructions)
+                   data.role, data.company, data.model, data.effort, notes, data.suggest, data.instructions,
+                   fragment=data.fragment)
 
 
 @router.post("/save", status_code=201)

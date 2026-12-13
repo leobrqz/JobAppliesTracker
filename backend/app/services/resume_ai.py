@@ -1,12 +1,22 @@
 """Only explicit studio actions can send data to the selected provider."""
+import asyncio
+import base64
+import binascii
 import json
+from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import HTTPException
 import httpx
+import pydantic_ai
+from pydantic import ConfigDict, Field, StrictStr, create_model
+
+from app.ai.providers.registry import open_model
 
 from app.core.config import settings
 from app.services import resume_codex
+
+pydantic_ai.BANNER_ENABLED = False
 
 Provider = Literal["codex", "openai", "anthropic"]
 NAMES = {"openai": "OpenAI", "anthropic": "Anthropic"}
@@ -64,11 +74,7 @@ def _schema(fields: list[str]) -> dict:
             "required": fields, "additionalProperties": False}
 
 
-def generate(provider: Provider, system: str, prompt: str, fields: list[str],
-             images: tuple[str, ...] = (), model: str | None = None, effort: str | None = None) -> dict[str, str]:
-    if provider == "codex":
-        output = resume_codex.run(system, prompt, _schema(fields), images, model, effort)
-        return _parse(output, fields, "Codex")
+def selection(provider: Provider, model: str | None, effort: str | None):
     catalog = models(provider)
     key, configured = _config(provider)
     model = model or configured
@@ -78,64 +84,68 @@ def generate(provider: Provider, system: str, prompt: str, fields: list[str],
     name = NAMES[provider]
     if not key.isascii() or not key.isprintable() or any(c.isspace() for c in key):
         raise HTTPException(422, f"Check the {name} API key in backend/.env.")
-    schema = _schema(fields)
-    if provider == "openai":
-        url = "https://api.openai.com/v1/responses"
-        headers = {"Authorization": f"Bearer {key}"}
-        content = [{"type": "input_image", "image_url": "data:image/jpeg;base64," + data} for data in images]
-        content.append({"type": "input_text", "text": prompt})
-        body = {
-            "model": model, "store": False, "instructions": system,
-            **({"reasoning": {"effort": effort}} if effort else {}),
-            "input": [{"role": "user", "content": content}], "max_output_tokens": 16000,
-            "text": {"format": {"type": "json_schema", "name": "resume",
-                                 "strict": True, "schema": schema}},
-        }
-    else:
-        url = "https://api.anthropic.com/v1/messages"
-        headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
-        content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}
-                   for data in images]
-        content.append({"type": "text", "text": prompt})
-        body = {
-            "model": model, "max_tokens": 16000, "system": system,
-            "messages": [{"role": "user", "content": content}],
-            "output_config": {"format": {"type": "json_schema", "schema": schema},
-                              **({"effort": effort} if effort else {})},
-        }
+    return key, model
 
-    # Never retry a potentially billed request or send it to a second provider.
-    try:
-        response = httpx.post(url, headers=headers, json=body, timeout=120,
-                              follow_redirects=False, trust_env=False)
-    except httpx.TimeoutException:
-        raise HTTPException(504, f"{name} timed out. No automatic retry was made.") from None
-    except httpx.HTTPError:
-        raise HTTPException(503, f"Could not reach {name}. Check your connection.") from None
-    if response.status_code in (401, 403):
-        raise HTTPException(502, f"Check your {name} API key and model access.")
-    if response.status_code in (402, 429):
-        raise HTTPException(429, f"Check your {name} API credits and rate limits.")
-    if response.status_code in (400, 404, 413, 422):
-        raise HTTPException(422, f"{name} rejected this request. Check the model, billing and document size.")
-    if not response.is_success:
-        raise HTTPException(502, f"{name} could not complete the request.")
 
+def generate(provider: Provider, system: str, prompt: str, fields: list[str],
+             images: tuple[str, ...] = (), model: str | None = None, effort: str | None = None) -> dict[str, str]:
+    if provider == "codex":
+        output = resume_codex.run(system, prompt, _schema(fields), images, model, effort)
+        return _parse(output, fields, "Codex")
+    _, model = selection(provider, model, effort)
+    name = NAMES[provider]
     try:
-        envelope = response.json()
-        if provider == "openai":
-            if envelope["status"] != "completed":
-                raise ValueError()
-            chunks = [part for item in envelope["output"] if item["type"] == "message"
-                      for part in item["content"] if part["type"] == "output_text"]
-        else:
-            if envelope["stop_reason"] != "end_turn":
-                raise ValueError()
-            chunks = [part for part in envelope["content"] if part["type"] == "text"]
-        text = "".join(part["text"] for part in chunks)
-    except (TypeError, KeyError, ValueError, RecursionError):
-        raise HTTPException(502, f"{name} returned an incomplete response. Your original is unchanged.") from None
-    return _parse(text, fields, name)
+        if not fields or len(fields) > 32 or len(set(fields)) != len(fields):
+            raise HTTPException(422, "The requested response format is unavailable.")
+        output_type = create_model(
+            "ResumeAIResult", __config__=ConfigDict(extra="forbid"),
+            **{field: (StrictStr, Field(max_length=120_000)) for field in fields},
+        )
+        from pydantic_ai import Agent
+        from pydantic_ai.messages import BinaryContent
+
+        content = []
+        for image in images:
+            try:
+                data = base64.b64decode(image, validate=True)
+            except (TypeError, ValueError, binascii.Error):
+                raise HTTPException(422, "The selected image could not be read. Upload it again.") from None
+            content.append(BinaryContent(data=data, media_type="image/jpeg"))
+        content.append(prompt)
+
+        async def request():
+            question = SimpleNamespace(provider=provider, model=model, effort=effort)
+            async with open_model(question) as (selected_model, model_settings):
+                agent = Agent(selected_model, instructions=system, output_type=output_type,
+                              model_settings=model_settings, retries=0)
+                result = await agent.run(content)
+                return result.output.model_dump()
+
+        answer = asyncio.run(request())
+        if set(answer) != set(fields) or not all(isinstance(value, str) for value in answer.values()):
+            raise ValueError()
+        return answer
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise _provider_failure(error, name) from None
+
+
+def _provider_failure(error, name: str) -> HTTPException:
+    """Translate provider failures without returning request or credential data."""
+    status = getattr(error, "status_code", None)
+    error_name = type(error).__name__.lower()
+    if isinstance(error, (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException)) or "timeout" in error_name:
+        return HTTPException(504, f"{name} timed out. No automatic retry was made.")
+    if status in (401, 403):
+        return HTTPException(502, f"Check your {name} API key and model access.")
+    if status in (402, 429):
+        return HTTPException(429, f"Check your {name} API credits and rate limits.")
+    if status in (400, 404, 413, 422):
+        return HTTPException(422, f"{name} rejected this request. Check the model, billing and document size.")
+    if isinstance(error, httpx.HTTPError) or status is not None:
+        return HTTPException(503, f"Could not reach {name}. Check your connection.")
+    return HTTPException(502, f"{name} returned an incomplete response. Your original is unchanged.")
 
 
 def _parse(text: str, fields: list[str], name: str) -> dict[str, str]:

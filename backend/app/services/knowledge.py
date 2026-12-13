@@ -1,4 +1,10 @@
-"""Curated profile facts. Only explicitly shared rows may enter a model prompt."""
+"""Curated profile facts plus intelligent memory retrieval.
+
+Only explicitly shared rows may enter a model prompt; private notes are never
+embedded or sent to a provider. Semantic search is opt-in and always falls back
+to the lexical ranking. Editing or deleting a note invalidates its cached
+vector, and every write keeps the optimistic-concurrency ``version`` contract.
+"""
 import re
 from typing import Literal
 
@@ -6,10 +12,12 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from app.ai.memory import embeddings, retrieval
 from app.models.assistant import Memory
 from app.services.application import normalize_search
 
-Kind = Literal["achievement", "project", "background", "preference", "writing"]
+Kind = Literal["achievement", "project", "background", "preference", "writing",
+               "professional", "preferences", "historical"]
 Scope = Literal["resume", "chat", "private"]
 
 
@@ -45,6 +53,7 @@ def write(db: Session, data: Note, source: str, ref: Revision | None = None):
         if not count:
             raise HTTPException(409, "This note changed or was deleted. Refresh and try again.")
         row = db.get(Memory, ref.id, populate_existing=True)
+        embeddings.invalidate(db, row.id)
     else:
         row = Memory(**data.model_dump(), source=source)
         db.add(row)
@@ -53,6 +62,7 @@ def write(db: Session, data: Note, source: str, ref: Revision | None = None):
 
 
 def remove(db: Session, ref: Revision):
+    embeddings.invalidate(db, ref.id)
     if not db.query(Memory).filter_by(id=ref.id, version=ref.version).delete():
         raise HTTPException(409, "This note changed or was deleted. Refresh and try again.")
 
@@ -69,16 +79,13 @@ def import_notes(db: Session, items: list[Note]):
 
 
 def relevant(db: Session, query: str, *, resume: bool):
-    def words(text):
-        return {w.rstrip(".") for w in re.findall(r"[a-z0-9][a-z0-9+#.]{1,}", normalize_search(text))} - {
-            "the", "and", "for", "with", "our", "you", "to", "of", "de", "para", "em", "com", "da", "do", "na",
-        }
+    """Hybrid (lexical + opt-in semantic) retrieval for chat and the Studio.
 
-    terms = words(query)
-    allowed = ["resume"] if resume else ["chat", "resume"]
-    rows = db.query(Memory).filter(Memory.scope.in_(allowed)).order_by(Memory.updated_at.desc(), Memory.id.desc())
-    ranked = sorted(rows, key=lambda row: (len(terms & words(row.text)), row.kind == "writing"), reverse=True)
-    return ranked if resume else ranked[:8]
+    Returns ``Memory`` rows, all of them for resume context and the top eight
+    for chat, exactly as before — the semantic layer only re-ranks when the
+    user has opted in and a key is configured.
+    """
+    return retrieval.hybrid(db, query, resume=resume, limit=None if resume else 8)
 
 
 def evidence(db: Session, refs: list[Revision]):

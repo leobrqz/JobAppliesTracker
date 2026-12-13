@@ -57,6 +57,8 @@ def _expected_errors(func):
             raise ToolError(messages) from error
         except ValueError as error:
             raise ToolError(str(error)) from error
+        except TimeoutError as error:
+            raise ToolError("The request took too long. Try a shorter one.") from error
 
     return wrapper
 
@@ -946,6 +948,11 @@ _register_data_tools(mcp, _session, _expected_errors)
 from app import mcp_capture as _mcp_capture
 
 _mcp_capture.register(mcp)
+
+
+from app import mcp_career as _mcp_career
+
+_mcp_career.register(mcp, _session, _expected_errors)
 
 
 def _ensure_local_database() -> None:

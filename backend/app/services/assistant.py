@@ -23,9 +23,11 @@ from app.services.application import create_application, normalize_search, updat
 from app.services.dashboard import get_summary, get_platform_ranking
 from app.services.company import resolve_company
 from app.services.job_platform import resolve_platform
+from app.services.resume_analysis import extract
 from app.services.resume_draft import check_draft, profile_text
 from app.services.resume_library import Version, catalog, save_version, shared_text
 from app.services.stage import stage_names
+from app.services.chat_context import Attachment, Reference, resolve_context
 
 SYSTEM = """You help one person manage their job search. Reply in the language of the latest
 question, in concise plain text. Use only the supplied workspace data for claims about them.
@@ -85,6 +87,8 @@ class Question(Input):
     question: str = Field(min_length=1, max_length=12000)
     thread: UUID | None = None
     resume_ids: list[PositiveInt] = Field(default_factory=list, max_length=2)
+    mentions: list[Reference] = Field(default_factory=list, max_length=12)
+    files: list[Attachment] = Field(default_factory=list, max_length=4)
     draft_id: PositiveInt | None = None
     provider: resume_ai.Provider
     model: str | None = Field(default=None, min_length=1, max_length=160)
@@ -133,6 +137,7 @@ class LinkResume(Input):
 
 
 class Draft(Input):
+    job_id: PositiveInt | None = None
     name: str = Field(min_length=1, max_length=150)
     cv: str = Field(min_length=15, max_length=40000)
 
@@ -204,14 +209,59 @@ def jobs(db: Session, lookup: Lookup | None = None):
     return dict(total=sum(counts.values()), counts=counts, offset=offset, items=items)
 
 
-def ask(db: Session, data: Question):
+def draft_link(db: Session, job_id: int):
+    job = db.get(Application, job_id, populate_existing=True)
+    if not job or job.archived_at:
+        raise HTTPException(409, "The selected job is no longer available.")
+    return {"job": f"#{job.id} {job.job_title} - {job.company or ''}",
+            "previous": job.resume.name if job.resume else None, "previous_id": job.resume_id,
+            "created": job.created_at.isoformat(), "updated": job.updated_at.isoformat()}
+
+
+def validate_proposal(db, data, context, versions, about, action, args):
+    item = TOOLS[action].model_validate(args)
+    proposal = dict(action=action, values=item.model_dump(mode="json", exclude_none=True))
+    if isinstance(item, LinkResume):
+        proposal["link"] = link_details(db, item)
+        if item.applied_on and (proposal["link"]["status"] != "saved" or item.applied_on > date.today()):
+            raise HTTPException(422, "Only a saved job can be marked applied, with a date no later than today.")
+    if isinstance(item, Draft):
+        source = [data.question, context["profile"], context["current_draft"]]
+        source.extend(r["text"] for r in context["attached_resumes"])
+        source.extend(r["text"] for r in context.get("references", []) if r["kind"] != "job")
+        source.extend(n["text"] for n in context["notes"] if n["scope"] == "resume"
+                      and n["kind"] in ("achievement", "project", "background"))
+        terms = []
+        if item.job_id:
+            proposal["link"] = draft_link(db, item.job_id)
+            terms = extract(db.get(Application, item.job_id).job_description or "")
+        check_draft(item.cv, "\n".join(source), terms)
+    if isinstance(item, SaveJob) and item.url:
+        TypeAdapter(HttpUrl).validate_python(item.url)
+        if item.url not in data.question and not any(item.url in m["question"] for m in context["history"]):
+            raise ValueError()
+    if isinstance(item, Profile):
+        if item.field in ("LinkedIn", "Portfolio", "GitHub"):
+            TypeAdapter(HttpUrl).validate_python(item.value if "://" in item.value else "https://" + item.value)
+        proposal["previous"] = contact(db, item.field)[1]
+        if item.field == "About me" and proposal["previous"] != about:
+            raise HTTPException(409, "Profile changed. Ask again with the latest information.")
+    if isinstance(item, knowledge.Note) and item.scope == "private":
+        raise ValueError()
+    if isinstance(item, Revise):
+        ref = knowledge.Revision(id=item.id, version=versions[item.id])
+        old = knowledge.check_version(db, ref)
+        proposal.update(previous=old.text, version=old.version)
+        proposal["values"]["scope"] = old.scope
+    return proposal
+
+
+def conversation(db: Session, data: Question, *, legacy=False):
     thread = str(data.thread or uuid4())
-    recent = db.query(Turn).filter_by(thread=thread).order_by(Turn.id.desc()).limit(8).all()
+    recent = db.query(Turn).filter_by(thread=thread).order_by(Turn.id.desc()).limit(8 if legacy else 32).all()
     if data.thread and not recent:
         raise HTTPException(404, "Conversation no longer exists.")
     last = recent[0].id if recent else None
-    notes = knowledge.relevant(db, data.question, resume=False)
-    library = catalog(db)
     attached = [shared_text(db, i) for i in dict.fromkeys(data.resume_ids)]
     references = [dict(id=r["id"], name=r["name"]) for r in attached]
     previous_draft = next((t.proposal["values"]["cv"] for t in recent
@@ -223,18 +273,40 @@ def ask(db: Session, data: Question):
             raise HTTPException(409, "That draft is no longer available in this conversation.")
         previous_draft = target.proposal["values"]["cv"]
     context = {
-        "today": date.today().isoformat(), "jobs": jobs(db),
-        "dashboard": get_summary(db).model_dump(),
-        "platforms": [p.model_dump() for p in get_platform_ranking(db)[:30]],
-        "library": library[:100], "library_total": len(library),
+        "today": date.today().isoformat(),
         "attached_resumes": attached, "current_draft": previous_draft, "edit_requested": bool(data.draft_id),
-        "profile": profile_text(db, "en", contacts=False)[:14000],
-        "notes": [dict(id=n.id, **knowledge.Note.model_validate(n).model_dump()) for n in notes],
-        "history": [dict(question=t.question[:1200], answer=t.answer[:1200], state=t.state,
+        "history": [dict(id=t.id, question=t.question[:1200], answer=t.answer[:1200], state=t.state,
                          action=(t.proposal or {}).get("action"), saved_resume=(t.proposal or {}).get("saved"))
                     for t in reversed(recent)],
         "question": data.question,
     }
+    if not legacy:
+        remaining = 16000
+        history = []
+        for message in reversed(context["history"]):
+            remaining -= len(message["question"]) + len(message["answer"])
+            if remaining < 0:
+                break
+            history.append(message)
+        context["history"] = list(reversed(history))
+    if data.mentions or data.files:
+        context["references"] = resolve_context(db, data.mentions, data.files)
+    return thread, last, references, context
+
+
+def ask(db: Session, data: Question):
+    """Compatibility endpoint for the single-turn JSON response."""
+    thread, last, references, context = conversation(db, data, legacy=True)
+    notes = knowledge.relevant(db, data.question, resume=False)
+    library = catalog(db)
+    context.update({
+        "jobs": jobs(db),
+        "dashboard": get_summary(db).model_dump(),
+        "platforms": [p.model_dump() for p in get_platform_ranking(db)[:30]],
+        "library": library[:100], "library_total": len(library),
+        "profile": profile_text(db, "en", contacts=False)[:14000],
+        "notes": [dict(id=n.id, **knowledge.Note.model_validate(n).model_dump()) for n in notes],
+    })
     versions = {n.id: n.version for n in notes}
     about = contact(db, "About me")[1]
     response = {}
@@ -255,60 +327,39 @@ def ask(db: Session, data: Question):
                 context["search_result"] = jobs(db, lookup)
                 continue
             if action != "answer":
-                item = TOOLS[action].model_validate(args)
-                proposal = dict(action=action, values=item.model_dump(mode="json", exclude_none=True))
-                if isinstance(item, LinkResume):
-                    proposal["link"] = link_details(db, item)
-                    if item.applied_on and (proposal["link"]["status"] != "saved" or item.applied_on > date.today()):
-                        raise HTTPException(422, "Only a saved job can be marked applied, with a date no later than today.")
-                if isinstance(item, Draft):
-                    source = [data.question, context["profile"], previous_draft]
-                    source.extend(r["text"] for r in attached)
-                    source.extend(n["text"] for n in context["notes"] if n["scope"] == "resume"
-                                  and n["kind"] in ("achievement", "project", "background"))
-                    check_draft(item.cv, "\n".join(source), [])
-                if isinstance(item, SaveJob) and item.url:
-                    TypeAdapter(HttpUrl).validate_python(item.url)
-                    if item.url not in data.question and not any(item.url in m["question"] for m in context["history"]):
-                        raise ValueError()
-                if isinstance(item, Profile):
-                    if item.field in ("LinkedIn", "Portfolio", "GitHub"):
-                        TypeAdapter(HttpUrl).validate_python(item.value if "://" in item.value else "https://" + item.value)
-                    proposal["previous"] = contact(db, item.field)[1]
-                    if item.field == "About me" and proposal["previous"] != about:
-                        raise HTTPException(409, "Profile changed. Ask again with the latest information.")
-                if isinstance(item, knowledge.Note) and item.scope == "private":
-                    raise ValueError()
-                if isinstance(item, Revise):
-                    ref = knowledge.Revision(id=item.id, version=versions[item.id])
-                    old = knowledge.check_version(db, ref)
-                    proposal.update(previous=old.text, version=old.version)
-                    proposal["values"]["scope"] = old.scope
+                proposal = validate_proposal(db, data, context, versions, about, action, args)
             if not 0 < len(response["answer"].strip()) <= 10000:
                 raise ValueError()
             break
         except (KeyError, ValueError, TypeError, RecursionError, ValidationError):
             raise HTTPException(502, "The assistant returned an invalid action. No changes were made.") from None
 
+    return append_turns(db, data, thread, last, references, response["answer"], [proposal])[0]
+
+
+def append_turns(db, data, thread, last, references, answer, proposals, extra=None):
     # Serialize appends so a deleted conversation cannot be resurrected.
     if last:
         exists = db.query(Turn).filter_by(thread=thread, id=last).update({Turn.state: Turn.state})
         if not exists or db.query(Turn).filter(Turn.thread == thread, Turn.id > last).first():
             raise HTTPException(409, "Conversation changed. Reopen it and try again.")
-    turn = Turn(thread=thread, question=data.question, answer=response["answer"].strip(),
-                provider=data.provider, model=data.model, proposal=proposal, attachments=references,
-                state="pending" if proposal else "answered")
-    db.add(turn)
+    turns = []
+    for index, proposal in enumerate(proposals or [None]):
+        turn = Turn(thread=thread, question=data.question if not index else "", answer=answer.strip() if not index else "",
+                    provider=data.provider, model=data.model, proposal=proposal, attachments=references,
+                    state="pending" if proposal else "answered", extra=None if index else extra)
+        turns.append(turn)
+    db.add_all(turns)
     db.commit()
-    db.refresh(turn)
-    return turn
+    return turns
 
 
-def decide(db: Session, turn_id: int, apply: bool):
+def decide(db: Session, turn_id: int, apply: bool, version: int | None = None):
     # Claim once in the same transaction as the domain service's commit.
     state = "applied" if apply else "dismissed"
-    if not db.query(Turn).filter_by(id=turn_id, state="pending").update({"state": state}):
-        raise HTTPException(409, "This change is no longer pending.")
+    claim = db.query(Turn).filter_by(id=turn_id, state="pending", version=version or 1)
+    if not claim.update({"state": state, "version": Turn.version + 1}):
+        raise HTTPException(409, "This suggestion changed or is no longer pending. Refresh and try again.")
     turn = db.get(Turn, turn_id, populate_existing=True)
     if apply:
         proposal = turn.proposal
@@ -324,7 +375,11 @@ def decide(db: Session, turn_id: int, apply: bool):
         elif isinstance(item, Draft):
             def record_version(saved):
                 turn.proposal = {**proposal, "saved": {"id": saved.id, "name": saved.name}}
-            save_version(db, Version(name=item.name, cv=item.cv), before_commit=record_version)
+            if item.job_id and draft_link(db, item.job_id) != proposal["link"]:
+                raise HTTPException(409, "The selected job changed. Request a new draft.")
+            save_version(db, Version(name=item.name, cv=item.cv, job_id=item.job_id,
+                                     previous_id=proposal.get("link", {}).get("previous_id")),
+                         before_commit=record_version)
         elif isinstance(item, SaveJob):
             if item.url and db.query(Application).filter_by(application_url=item.url).first():
                 raise HTTPException(409, "A job with this URL already exists.")

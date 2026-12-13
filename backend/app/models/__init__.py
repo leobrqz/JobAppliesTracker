@@ -6,7 +6,9 @@ from app.models import application_history
 from app.models import appointment
 from app.models import company
 from app.models import contact
+from app.models import interview
 from app.models import job_platform
+from app.models import memory_index
 from app.models import platform_template
 from app.models import profile_about_me
 from app.models import profile_certification
@@ -28,7 +30,9 @@ __all__ = [
     "appointment",
     "company",
     "contact",
+    "interview",
     "job_platform",
+    "memory_index",
     "platform_template",
     "profile_about_me",
     "profile_certification",

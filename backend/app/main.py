@@ -17,8 +17,12 @@ from app.routes.company import router as company_router
 from app.routes.contact import router as contact_router
 from app.routes.dashboard import router as dashboard_router
 from app.routes.data_transfer import router as data_transfer_router
+from app.routes.extension import router as extension_router
+from app.routes.insights import router as insights_router
+from app.routes.interviews import router as interviews_router
 from app.routes.job_capture import router as job_capture_router
 from app.routes.job_platform import router as job_platform_router
+from app.routes.memory import router as memory_router
 from app.routes.meta import router as meta_router
 from app.routes.platform_template import router as platform_template_router
 from app.routes.profile_about_me import router as profile_about_me_router
@@ -66,6 +70,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Optional AI tracing. The module decides whether instrumentation is enabled;
+# when it is not installed the API runs unchanged.
+try:
+    from app.ai.observability import instrument
+except ImportError:
+    instrument = None
+
+if instrument is not None:
+    instrument(app)
+
 app.include_router(resume_router)
 app.include_router(studio_router)
 app.include_router(assistant_router)
@@ -89,5 +103,9 @@ app.include_router(contact_router)
 app.include_router(appointment_router)
 app.include_router(dashboard_router)
 app.include_router(data_transfer_router)
+app.include_router(extension_router)
+app.include_router(insights_router)
+app.include_router(interviews_router)
+app.include_router(memory_router)
 app.include_router(meta_router)
 app.include_router(stage_router)

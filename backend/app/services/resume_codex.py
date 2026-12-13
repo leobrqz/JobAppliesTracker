@@ -86,6 +86,14 @@ def _failure(detail) -> HTTPException:
     return HTTPException(502, "Codex could not complete this request. Check the CLI version, login and connection.")
 
 
+def _stop_process(process):
+    try:
+        if process.poll() is None:
+            process.kill()
+    except (OSError, ProcessLookupError):
+        pass
+
+
 class _Session:
     def __init__(self, process):
         self.process = process
@@ -177,7 +185,7 @@ class _Session:
         result = self.request("thread/start", params)
         return result["thread"]["id"]
 
-    def run(self, thread, prompt, schema, images, model, effort):
+    def run(self, thread, prompt, schema, images, model, effort, *, notify=None):
         content = [{"type": "image", "url": "data:image/jpeg;base64," + image} for image in images]
         content.append({"type": "text", "text": prompt, "text_elements": []})
         started = self.request("turn/start", {
@@ -194,6 +202,11 @@ class _Session:
             params = event.get("params", {})
             if params.get("threadId") != thread:
                 continue
+            if notify and params.get("turnId") == turn_id:
+                if event.get("method") == "item/agentMessage/delta":
+                    notify("delta", params["delta"])
+                elif event.get("method") == "thread/tokenUsage/updated":
+                    notify("usage", params["tokenUsage"]["last"])
             if event.get("method") == "item/completed" and params.get("turnId") == turn_id:
                 item = params["item"]
                 if item["type"] == "agentMessage":
@@ -209,7 +222,7 @@ class _Session:
 
 
 @contextmanager
-def _session(timeout: int):
+def _session(timeout: int, on_process=None):
     binary = executable()
     if not binary:
         raise HTTPException(503, "Install the Codex CLI or check CODEX_EXECUTABLE in backend/.env.")
@@ -224,17 +237,18 @@ def _session(timeout: int):
 
                 def stop():
                     expired.set()
-                    process.kill()
+                    _stop_process(process)
 
                 timer = threading.Timer(timeout, stop)
                 timer.start()
                 try:
+                    if on_process:
+                        on_process(process)
                     session = _Session(process)
                     yield session, cwd, session.initialize(cwd)
                 finally:
                     timer.cancel()
-                    if process.poll() is None:
-                        process.kill()
+                    _stop_process(process)
                     if expired.is_set():
                         raise HTTPException(504, "Codex timed out. No automatic retry was made.")
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
@@ -247,8 +261,8 @@ def models() -> dict:
 
 
 def run(system: str, prompt: str, schema: dict, images: tuple[str, ...],
-        model: str | None = None, effort: str | None = None) -> str:
-    with _session(180) as (session, cwd, config):
+        model: str | None = None, effort: str | None = None, *, notify=None, on_process=None) -> str:
+    with _session(180, on_process) as (session, cwd, config):
         if model or effort:
             catalog = session.models(config)
             model = model or catalog["defaultModel"]
@@ -259,4 +273,5 @@ def run(system: str, prompt: str, schema: dict, images: tuple[str, ...],
         else:
             model = settings.CODEX_MODEL.strip()
         thread = session.start(cwd, system, model)
-        return session.run(thread, prompt, schema, images, model, effort)
+        callbacks = {"notify": notify} if notify else {}
+        return session.run(thread, prompt, schema, images, model, effort, **callbacks)

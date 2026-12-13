@@ -104,7 +104,7 @@ def read_resume(data: bytes, provider: Provider | None = None,
     return {"text": text, "scanned": bool(scans)}
 
 
-def export_document(text: str, template: str, fmt: str) -> bytes:
+def export_document(text: str, template: str, fmt: str, *, pages: list[str] | None = None) -> bytes:
     out = BytesIO()
     classic = template == "classic"
     accent = "202738" if classic else "096451"
@@ -155,5 +155,12 @@ def export_document(text: str, template: str, fmt: str) -> bytes:
         word.save(out)
     else:
         pdf = SimpleDocTemplate(out, pagesize=A4, leftMargin=46, rightMargin=46, topMargin=44, bottomMargin=44)
+        if pages is not None:
+            # Record the actual paragraph (or wrapped continuation) at each page start.
+            def record_start(item):
+                if isinstance(item, Paragraph) and pdf.page > len(pages):
+                    pages.append(item.getPlainText()[:100])
+
+            pdf.afterFlowable = record_start
         pdf.build(flow)
     return out.getvalue()

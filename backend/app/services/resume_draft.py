@@ -221,12 +221,18 @@ def tailor(cv: str, terms: list[Term], lang: str, role: str, company: str, extra
 
 def rewrite(cv: str, job: str, lang: str, terms: list[Term], provider: Provider,
             role: str = "", company: str = "", model: str | None = None, effort: str | None = None,
-            notes: list[dict] | None = None, suggest: bool = False, instructions: str = "") -> dict:
+            notes: list[dict] | None = None, suggest: bool = False, instructions: str = "",
+            fragment: bool = False) -> dict:
     brief = {
         "role": role, "company": company, "posting": job,
         "priority": [t.label for t in terms if t.weight == 3], "resume": cv,
     }
     system = editor_prompt(lang)
+    if fragment:
+        system += """
+For this edit the resume field contains ONLY the selected excerpt. Override the complete
+resume requirement. Return just its replacement in draft, preserving bullet markers and
+headings where present. Never add surrounding sections, context or contact details."""
     if instructions:
         brief["edit_request"] = instructions
         system += """

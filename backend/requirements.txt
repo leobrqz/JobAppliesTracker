@@ -3,6 +3,8 @@ alembic==1.20.1
 fastapi==0.167.0
 mcp==2.3.0
 pydantic==2.14.4
+pydantic-ai-slim[openai,anthropic,ui]==2.81.0
+keyring==25.7.0
 pydantic-settings==2.16.4
 python-dotenv==1.2.4
 python-multipart==0.0.34

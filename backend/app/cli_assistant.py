@@ -1,6 +1,18 @@
 """Keep database imports lazy so jat --db selects the right workspace."""
 import json
 import sys
+import asyncio
+from argparse import ArgumentTypeError
+
+
+def _positive_version(value):
+    try:
+        version = int(value)
+    except (TypeError, ValueError):
+        raise ArgumentTypeError("version must be a positive integer") from None
+    if version < 1:
+        raise ArgumentTypeError("version must be a positive integer")
+    return version
 
 def run(args):
     from fastapi.encoders import jsonable_encoder
@@ -34,17 +46,40 @@ def run(args):
                 result = knowledge.write(db, knowledge.Note(**note), "cli", ref)
                 display = f"#{result.id} v{result.version} [{result.scope}] {result.text}"
             db.commit()
-        else:
-            if args.command == "ask":
-                result = assistant.ask(db, assistant.Question(
-                    question=sys.stdin.read() if args.question == "-" else args.question, provider=args.provider,
-                    model=args.model, effort=args.effort, thread=args.thread, resume_ids=args.resume))
+        elif args.command == "ask":
+            from app.ai.streaming.chat import process
+            from app.services import resume_ai
+
+            question = sys.stdin.read(12001) if args.question == "-" else args.question
+            data = assistant.Question(question=question, provider=args.provider, model=args.model,
+                                      effort=args.effort, thread=args.thread, resume_ids=args.resume)
+            if data.provider != "codex":
+                resume_ai.selection(data.provider, data.model, data.effort)
+
+            def emit(name, payload):
+                if name == "text" and not args.json:
+                    sys.stdout.write(payload)
+                    sys.stdout.flush()
+
+            result = asyncio.run(process(db, data, emit))
+            if args.json:
+                display = json.dumps(jsonable_encoder(result), ensure_ascii=False)
             else:
-                result = assistant.decide(db, args.id, args.command == "apply")
-            display = f"{result.answer}\nThread {result.thread}"
+                display = f"\n\nThread {result['thread']}"
+                for turn in result["turns"]:
+                    if turn["state"] == "pending":
+                        display += f"\n\nProposal #{turn['id']} v{turn['version']} ({turn['proposal']['action']})\n"
+                        display += json.dumps(turn["proposal"]["values"], ensure_ascii=False, indent=2)
+        else:
+            if args.version < 1:
+                raise ValueError("version must be a positive integer")
+            result = assistant.decide(db, args.id, args.command == "apply", args.version)
+            display = f"#{result.id} v{result.version} {result.state}"
             if result.proposal:
-                display += f"\n#{result.id} {result.state}\n" + json.dumps(result.proposal, ensure_ascii=False, indent=2)
-        print(json.dumps(jsonable_encoder(result)) if args.json else display)
+                display += "\n" + json.dumps(result.proposal, ensure_ascii=False, indent=2)
+            if args.json:
+                display = json.dumps(jsonable_encoder(result), ensure_ascii=False)
+        print(json.dumps(jsonable_encoder(result), ensure_ascii=False) if args.json else display)
 
 
 def register(sub, common):
@@ -79,4 +114,6 @@ def register(sub, common):
     for name in ("apply", "dismiss"):
         p = common(sub.add_parser(name, help=f"{name} an assistant suggestion"))
         p.add_argument("id", type=int)
+        p.add_argument("--version", required=True, type=_positive_version,
+                       help="current proposal version shown by jat ask")
         p.set_defaults(func=run)

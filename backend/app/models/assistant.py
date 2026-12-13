@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, String, Text, func
+from sqlalchemy import Boolean, JSON, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -31,5 +31,16 @@ class Turn(Base):
     model: Mapped[str | None] = mapped_column(String(160))
     attachments: Mapped[list[dict] | None] = mapped_column(JSON)
     proposal: Mapped[dict | None] = mapped_column(JSON)
+    extra: Mapped[dict | None] = mapped_column(JSON)
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
     state: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Conversation(Base):
+    __tablename__ = "assistant_conversation"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    title: Mapped[str | None] = mapped_column(String(120))
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    parent: Mapped[str | None] = mapped_column(String(36))

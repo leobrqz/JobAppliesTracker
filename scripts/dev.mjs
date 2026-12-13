@@ -358,7 +358,9 @@ async function main() {
       if (!corsOrigins.includes(origin)) corsOrigins.push(origin)
     }
   }
-  const backendEnv = childEnv({ CORS_ORIGINS: corsOrigins.join(",") })
+  const backendEnv = childEnv({
+    CORS_ORIGINS: corsOrigins.join(","),
+  })
   const apiUrl = process.env.NEXT_PUBLIC_API_URL?.trim() || `http://localhost:${backendPort}`
   const frontendEnv = childEnv({ NEXT_PUBLIC_API_URL: apiUrl })
   console.log(`[dev] Frontend API base: ${apiUrl}`)

@@ -1,10 +1,11 @@
 import json
+from contextlib import asynccontextmanager
 from io import BytesIO
-from unittest.mock import patch
 
 import pytest
-import httpx
 from pydantic import SecretStr
+from pydantic_ai.messages import BinaryContent, UserPromptPart
+from pydantic_ai.models.test import TestModel
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
@@ -91,16 +92,63 @@ def test_export_round_trip(fmt, template):
 def cloud(monkeypatch):
     monkeypatch.setattr(settings, "OPENAI_API_KEY", SecretStr("test-openai"))
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", SecretStr("test-anthropic"))
-    with patch("app.services.resume_ai.httpx.post") as post:
-        yield post
+
+    class ProviderError(Exception):
+        def __init__(self, status):
+            self.status_code = status
+            super().__init__("sensitive response with test-openai")
+
+    class RecordingTestModel(TestModel):
+        def __init__(self, owner, **values):
+            super().__init__(**values)
+            self.owner = owner
+
+        async def request(self, messages, model_settings, model_request_parameters):
+            self.owner.requests.append((messages, model_settings, model_request_parameters))
+            return await super().request(messages, model_settings, model_request_parameters)
+
+    class Cloud:
+        def __init__(self):
+            self.return_value = None
+            self.error = None
+            self.calls = []
+            self.requests = []
+
+        @asynccontextmanager
+        async def open_model(self, question):
+            self.calls.append({"provider": question.provider, "model": question.model,
+                               "effort": question.effort})
+            if self.error:
+                raise self.error
+            yield RecordingTestModel(self, custom_output_args=self.return_value), {}
+
+        def assert_not_called(self):
+            assert not self.calls
+
+        def assert_called_once(self):
+            assert len(self.calls) == 1
+
+        def clear(self):
+            self.calls.clear()
+            self.requests.clear()
+            self.error = None
+
+    cloud = Cloud()
+    monkeypatch.setattr("app.services.resume_ai.open_model", cloud.open_model)
+    cloud.ProviderError = ProviderError
+    return cloud
 
 
 def response(provider, data):
-    text = json.dumps(data)
-    if provider == "openai":
-        return httpx.Response(200, json={"status": "completed", "output": [
-            {"type": "reasoning"}, {"type": "message", "content": [{"type": "output_text", "text": text}]}]})
-    return httpx.Response(200, json={"stop_reason": "end_turn", "content": [{"type": "text", "text": text}]})
+    return data
+
+
+def _request_parts(cloud):
+    messages, _, params = cloud.requests[-1]
+    parts = [part for message in messages for part in message.parts]
+    system = "\n".join(part.content for part in params.instruction_parts or [])
+    user = next(part.content for part in parts if isinstance(part, UserPromptPart))
+    return system, user, params
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
@@ -115,8 +163,8 @@ def test_ocr_reads_image_only_after_explicit_selection(cloud, provider):
     cloud.assert_not_called()
     cloud.return_value = response(provider, {"page_1": "Python Developer 2024"})
     result = read_resume(buffer.getvalue(), provider)
-    image_part = cloud.call_args.kwargs["json"]["input" if provider == "openai" else "messages"][0]["content"][0]
-    assert image_part["type"] == ("input_image" if provider == "openai" else "image")
+    _, content, _ = _request_parts(cloud)
+    assert isinstance(content, list) and any(isinstance(part, BinaryContent) for part in content)
     assert result["scanned"] and "Python" in result["text"]
     cloud.assert_called_once()
     read_resume(export_document(CV, "modern", "pdf"), provider)
@@ -189,22 +237,15 @@ def test_review_keeps_notes_out_of_export(cloud, lang, expected, provider):
     })
     assert result.status_code == 200
     cloud.assert_called_once()
-    request = cloud.call_args
-    assert request.kwargs["follow_redirects"] is False
-    payload, headers = request.kwargs["json"], request.kwargs["headers"]
-    if provider == "openai":
-        assert request.args[0] == "https://api.openai.com/v1/responses"
-        assert headers == {"Authorization": "Bearer test-openai"}
-        assert payload["store"] is False
-        system, format, messages = payload["instructions"], payload["text"]["format"], payload["input"]
-        assert format["strict"] is True
-    else:
-        assert request.args[0] == "https://api.anthropic.com/v1/messages"
-        assert headers == {"x-api-key": "test-anthropic", "anthropic-version": "2023-06-01"}
-        system, format, messages = payload["system"], payload["output_config"]["format"], payload["messages"]
+    call = cloud.calls[-1]
+    system, prompt, params = _request_parts(cloud)
+    model = settings.OPENAI_MODEL if provider == "openai" else settings.ANTHROPIC_MODEL
+    assert call == {"provider": provider, "model": model, "effort": None}
     assert expected in system and "root cause" in system and "hypothesis" in system
-    assert set(format["schema"]["required"]) == {"draft", "assessment", "question", "alternative"}
-    brief = json.loads(messages[0]["content"][0]["text"])
+    assert set(params.output_tools[0].parameters_json_schema["required"]) == {
+        "draft", "assessment", "question", "alternative"}
+    prompt_text = "".join(part for part in prompt if isinstance(part, str)) if isinstance(prompt, list) else prompt
+    brief = json.loads(prompt_text)
     assert brief["role"] == "Analista" and brief["company"] == "Nova"
     assert brief["priority"] == ["PostgreSQL", "SQL"]
     assert brief["resume"] == CV
@@ -216,16 +257,16 @@ def test_review_keeps_notes_out_of_export(cloud, lang, expected, provider):
 
 
 def test_rejects_unstructured_comments(cloud):
-    cloud.return_value = response("openai", CV + "\nMy comments")
+    cloud.return_value = {"unstructured": CV + "\nMy comments"}
     with pytest.raises(HTTPException, match="incomplete response"):
         rewrite(CV, JOB, "pt", extract(JOB), "openai")
 
 
-@pytest.mark.parametrize(("provider", "model", "effort", "field"), [
-    ("openai", "gpt-5.4", "xhigh", "reasoning"),
-    ("anthropic", "claude-opus-4-6", "max", "output_config"),
+@pytest.mark.parametrize(("provider", "model", "effort"), [
+    ("openai", "gpt-5.4", "xhigh"),
+    ("anthropic", "claude-opus-4-6", "max"),
 ])
-def test_api_model_and_effort_are_validated_and_forwarded(cloud, provider, model, effort, field):
+def test_api_model_and_effort_are_validated_and_forwarded(cloud, provider, model, effort):
     client = TestClient(app)
     options = client.post("/api/studio/models/" + provider).json()["models"]
     assert any(m["id"] == model and effort in m["efforts"] for m in options)
@@ -235,9 +276,7 @@ def test_api_model_and_effort_are_validated_and_forwarded(cloud, provider, model
     cloud.assert_not_called()
     cloud.return_value = response(provider, model_response(CV))
     assert client.post("/api/studio/rewrite", json=payload).status_code == 200
-    request = cloud.call_args.kwargs["json"]
-    assert request["model"] == model
-    assert request[field]["effort"] == effort
+    assert cloud.calls[-1] == {"provider": provider, "model": model, "effort": effort}
 
 
 def test_only_configured_providers_are_offered_and_secrets_are_private(cloud, monkeypatch):
@@ -255,7 +294,7 @@ def test_only_configured_providers_are_offered_and_secrets_are_private(cloud, mo
 
 @pytest.mark.parametrize("status", [302, 401, 429, 500])
 def test_provider_error_is_redacted_without_retry_or_fallback(cloud, status):
-    cloud.return_value = httpx.Response(status, text="sensitive response with test-openai")
+    cloud.error = cloud.ProviderError(status)
     with pytest.raises(HTTPException) as error:
         rewrite(CV, JOB, "pt", extract(JOB), "openai")
     assert "sensitive" not in error.value.detail and "test-openai" not in error.value.detail

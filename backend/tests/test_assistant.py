@@ -1,9 +1,10 @@
 import json
+from contextlib import asynccontextmanager
 from unittest.mock import patch
 
-import httpx
 import pytest
 from pydantic import SecretStr
+from pydantic_ai.models.test import TestModel
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
@@ -14,6 +15,7 @@ from app.models.application import Application
 from app.models.profile_about_me import ProfileAboutMe
 from app.models.profile_data import ProfileData
 from app.models.profile_skill import SkillItem
+from app.services import resume_ai
 
 
 @pytest.fixture
@@ -46,20 +48,17 @@ def test_direct_provider_chat_contract(client, monkeypatch, provider, model):
     c, _ = client
     monkeypatch.setattr(settings, provider.upper() + "_API_KEY", SecretStr("example-key"))
     monkeypatch.setattr(settings, provider.upper() + "_MODEL", model)
-    text = json.dumps(reply("remember", text="Automated reconciliation.", scope="resume"))
-    if provider == "openai":
-        envelope = {"status": "completed", "output": [
-            {"type": "message", "content": [{"type": "output_text", "text": text}]}]}
-    else:
-        envelope = {"stop_reason": "end_turn", "content": [{"type": "text", "text": text}]}
-    with patch("app.services.resume_ai.httpx.post", return_value=httpx.Response(200, json=envelope)) as request:
-        result = ask(c, provider, model=model, effort="high")
-    request.assert_called_once()
-    payload = request.call_args.kwargs["json"]
-    assert payload["model"] == model
-    assert (payload.get("reasoning") or payload["output_config"])["effort"] == "high"
-    schema = (payload.get("text") or payload["output_config"])["format"]["schema"]
-    assert schema["required"] == ["answer", "action", "arguments"]
+    seen = {}
+
+    @asynccontextmanager
+    async def fake_open_model(question):
+        seen.update(provider=question.provider, model=question.model, effort=question.effort)
+        yield TestModel(custom_output_args=reply(
+            "remember", text="Automated reconciliation.", scope="resume")), {}
+
+    monkeypatch.setattr(resume_ai, "open_model", fake_open_model)
+    result = ask(c, provider, model=model, effort="high")
+    assert seen == {"provider": provider, "model": model, "effort": "high"}
     assert result.json()["state"] == "pending"
     assert c.get("/api/assistant/notes").json() == []
     assert c.post(f"/api/assistant/turns/{result.json()['id']}/apply").status_code == 200
