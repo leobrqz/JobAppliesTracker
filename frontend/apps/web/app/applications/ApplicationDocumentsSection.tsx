@@ -171,7 +171,7 @@ export function ApplicationDocumentsSection({ applicationId }: { applicationId: 
           {isUploading ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Upload data-icon="inline-start" />}
           {isUploading ? "Uploading…" : "Attach document"}
         </Button>
-        <p className="text-xs text-muted-foreground">Up to 10 MB. Stored locally with a random file name.</p>
+        <p className="text-xs text-muted-foreground">Max. 10 MB</p>
       </div>
     </div>
   )

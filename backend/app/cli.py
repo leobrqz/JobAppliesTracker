@@ -18,7 +18,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from app import cli_actions, cli_capture, cli_resources
+from app import cli_actions, cli_assistant, cli_capture, cli_resources
 from app.cli_support import (
     EXIT_ERROR,
     EXIT_OK,
@@ -716,6 +716,7 @@ def build_parser() -> argparse.ArgumentParser:
     cli_resources.register(sub, with_common)
     cli_actions.register(sub, with_common)
     cli_capture.register(sub, with_common)
+    cli_assistant.register(sub, with_common)
     return parser
 
 

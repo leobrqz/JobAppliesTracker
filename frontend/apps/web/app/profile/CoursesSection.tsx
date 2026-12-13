@@ -1,9 +1,10 @@
 "use client"
+import {ConfirmRemoval} from "./ConfirmRemoval"
 
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@workspace/ui/components/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog"
 import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
@@ -64,10 +65,7 @@ export function CoursesSection() {
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-col gap-1">
-            <CardTitle className="text-base">Courses</CardTitle>
-            <CardDescription>Track courses, verification links, and attachments.</CardDescription>
-          </div>
+          <CardTitle className="text-base">Courses</CardTitle>
           <Button size="sm" onClick={() => { setEdit(null); setForm(EMPTY); setSelectedAttachment(null); setOpen(true) }}>Add Course</Button>
         </div>
       </CardHeader>
@@ -95,14 +93,14 @@ export function CoursesSection() {
                 <Button variant="ghost" size="sm" disabled={idx === 0} onClick={async () => { const r = await reorderProfileCourses(buildReorderPayload(moveItem(items, idx, idx - 1))); if (r.error) toast.error(r.error); else refetch() }}>Up</Button>
                 <Button variant="ghost" size="sm" disabled={idx === items.length - 1} onClick={async () => { const r = await reorderProfileCourses(buildReorderPayload(moveItem(items, idx, idx + 1))); if (r.error) toast.error(r.error); else refetch() }}>Down</Button>
                 <Button variant="ghost" size="sm" onClick={() => { setEdit(item); setForm({ title: item.title, provider: item.provider, completed_on: item.completed_on ?? "", duration_hours: item.duration_hours ? String(item.duration_hours) : "", verification_link: item.verification_link ?? "", notes: item.notes ?? "" }); setOpen(true) }}>Edit</Button>
-                <Button variant="ghost" size="sm" onClick={async () => { const r = await deleteProfileCourse(item.id); if (r.error) toast.error(r.error); else { toast.success("Course deleted"); refetch() } }}>Delete</Button>
+                <ConfirmRemoval item="course" onConfirm={async () => { const r = await deleteProfileCourse(item.id); if (r.error) toast.error(r.error); else { toast.success("Course deleted"); refetch() } }}/>
               </div>
             </div>
             <div className="flex items-center gap-2">
               {item.attachment_file_name && (
                 <>
                   <Button variant="ghost" size="sm" onClick={() => downloadProfileCourseAttachment(item.id, item.attachment_file_name!)}>Download</Button>
-                  <Button variant="ghost" size="sm" onClick={async () => { const r = await deleteProfileCourseAttachment(item.id); if (r.error) toast.error(r.error); else { toast.success("Attachment removed"); refetch() } }}>Remove Attachment</Button>
+                  <ConfirmRemoval item="attachment" onConfirm={async () => { const r = await deleteProfileCourseAttachment(item.id); if (r.error) toast.error(r.error); else { toast.success("Attachment removed"); refetch() } }}/>
                 </>
               )}
             </div>

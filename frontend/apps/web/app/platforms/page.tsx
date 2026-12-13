@@ -1,4 +1,7 @@
 "use client"
+import { Plus, Search } from "lucide-react"
+import { PageHeader } from "../PageHeader"
+import { Input } from "@workspace/ui/components/input"
 
 import { useState } from "react"
 import { Button } from "@workspace/ui/components/button"
@@ -10,6 +13,7 @@ import { PlatformTable } from "./PlatformTable"
 
 export default function PlatformsPage() {
   const { data, isLoading, error, refetch } = usePlatforms()
+  const [query, setQuery] = useState("")
   const [formOpen, setFormOpen] = useState(false)
   const [selected, setSelected] = useState<JobPlatformResponse | null>(null)
 
@@ -25,21 +29,42 @@ export default function PlatformsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold">Platforms</h1>
-        <div className="flex justify-end">
-          <Button onClick={openCreate}>New Platform</Button>
-        </div>
-      </div>
+      <PageHeader title="Platforms">
+        <Button onClick={openCreate}>
+          <Plus />
+          New Platform
+        </Button>
+      </PageHeader>
 
+      <div className="directory-search">
+        <Search />
+        <Input
+          type="search"
+          aria-label="Filter platforms"
+          placeholder="Find platforms by name…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
       {isLoading ? (
         <div className="space-y-2">
-          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-12 w-full" />
+          ))}
         </div>
       ) : error ? (
-        <p className="text-sm text-destructive">Failed to load platforms: {error}</p>
+        <p className="text-sm text-destructive">
+          Failed to load platforms: {error}
+        </p>
       ) : (
-        <PlatformTable data={data} onEdit={openEdit} onRefresh={refetch} />
+        <PlatformTable
+          query={query}
+          data={data.filter((item) =>
+            item.name.toLowerCase().includes(query.trim().toLowerCase())
+          )}
+          onEdit={openEdit}
+          onRefresh={refetch}
+        />
       )}
 
       <PlatformForm

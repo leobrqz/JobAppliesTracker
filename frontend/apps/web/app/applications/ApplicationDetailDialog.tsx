@@ -1,6 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
+import Link from "next/link"
 import { CalendarDays, ExternalLink, History, ListTodo, Pencil } from "lucide-react"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
@@ -122,6 +123,9 @@ export function ApplicationDetailDialog({
                     </TooltipTrigger>
                     <TooltipContent>Actions &amp; contacts</TooltipContent>
                   </Tooltip>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={`/studio?job=${app.id}`}>Tailor resume</Link>
+                  </Button>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button type="button" variant="ghost" size="sm" onClick={closeAndAppointments}>
@@ -235,7 +239,7 @@ export function ApplicationDetailDialog({
             <div className="flex flex-col gap-1">
               <Badge variant="secondary">{application.current_stage}</Badge>
               <p className="text-xs text-muted-foreground">
-                Stage changes are made via the History dialog.
+                Change stages in History.
               </p>
             </div>
           </Field>
@@ -253,7 +257,7 @@ export function ApplicationDetailDialog({
           </Field>
 
           <Field className="gap-1">
-            <FieldLabel>Resume</FieldLabel>
+            <FieldLabel>{application.status==="saved"?"Planned resume":"Resume used"}</FieldLabel>
             {application.resume_id != null ? (
               <ReadonlyValue>
                 {formatResumeColumn(application.resume_id, resumeMap)}

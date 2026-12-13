@@ -92,7 +92,7 @@ export function CompanyForm({ selectedCompany, open, onOpenChange, onSuccess }: 
 
           <div className="flex flex-col gap-1">
             <Label htmlFor="co-notes">Notes</Label>
-            <Textarea id="co-notes" {...register("notes")} placeholder="Any notes about this company…" rows={3} />
+            <Textarea id="co-notes" {...register("notes")}  rows={3} />
           </div>
 
           <div className="flex justify-end gap-2 pt-1">

@@ -1,4 +1,5 @@
 from app.models import action
+from app.models import assistant
 from app.models import application
 from app.models import application_document
 from app.models import application_history
@@ -20,6 +21,7 @@ from app.models import stage
 
 __all__ = [
     "action",
+    "assistant",
     "application",
     "application_document",
     "application_history",

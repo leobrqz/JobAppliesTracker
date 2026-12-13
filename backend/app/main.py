@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.core.security import enforce_trusted_origin
 from app.exception_handlers import register_exception_handlers
 from app.routes.action import router as action_router
+from app.routes.assistant import router as assistant_router
 from app.routes.application import router as application_router
 from app.routes.application_document import router as application_document_router
 from app.routes.application_history import router as application_history_router
@@ -29,6 +30,7 @@ from app.routes.profile_experience import router as profile_experience_router
 from app.routes.profile_project import router as profile_project_router
 from app.routes.profile_skill import router as profile_skill_router
 from app.routes.resume import router as resume_router
+from app.routes.resume_studio import router as studio_router
 from app.routes.stage import router as stage_router
 
 @asynccontextmanager
@@ -65,6 +67,8 @@ app.add_middleware(
 )
 
 app.include_router(resume_router)
+app.include_router(studio_router)
+app.include_router(assistant_router)
 app.include_router(profile_data_router)
 app.include_router(profile_experience_router)
 app.include_router(profile_education_router)

@@ -2,12 +2,18 @@
 
 import { AlertTriangle, Bell, BellRing, CheckCircle2 } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
 import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { useReminders } from "@/components/ReminderProvider"
 
 export function ReminderSettingsCard() {
-  const { due, upcoming, permission, requestPermission, sendTestNotification } = useReminders()
+  const { due, upcoming, permission, requestPermission, sendTestNotification } =
+    useReminders()
 
   return (
     <Card id="reminders">
@@ -17,9 +23,7 @@ export function ReminderSettingsCard() {
           Reminders
         </CardTitle>
         <p className="text-xs text-muted-foreground">
-          Reminders come from the reminder time set on each action. JobTracker checks them every
-          minute while it is open in a browser tab. If you close the app, nothing fires; there is no
-          background service.
+          Keep JobTracker open to receive reminders.
         </p>
       </CardHeader>
       <CardContent>
@@ -28,15 +32,12 @@ export function ReminderSettingsCard() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
                 <FieldLabel>Browser notifications</FieldLabel>
-                <p className="text-xs text-muted-foreground">
-                  {permission === "granted"
-                    ? "Allowed for this site. Reminders also appear as in-app toasts, and as system notifications when permission is granted."
-                    : permission === "denied"
-                      ? "Blocked by the browser for this site. In-app reminders still appear. To unblock, open this site's notification permissions in your browser settings and allow them, then reload."
-                      : permission === "unsupported"
-                        ? "This browser does not support the Notification API. In-app reminders still appear while the app is open."
-                        : "Not decided yet. Ask to enable only when you click the button; JobTracker never prompts on its own."}
-                </p>
+                {permission === "denied" && (
+                  <p className="text-xs text-muted-foreground">
+                    Allow notifications in your browser settings. In-app
+                    reminders still appear.
+                  </p>
+                )}
               </div>
               {permission === "granted" ? (
                 <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
@@ -49,9 +50,14 @@ export function ReminderSettingsCard() {
                   Blocked
                 </span>
               ) : permission === "unsupported" ? (
-                <span className="text-sm text-muted-foreground">Unsupported</span>
+                <span className="text-sm text-muted-foreground">
+                  Unsupported
+                </span>
               ) : (
-                <Button variant="outline" onClick={() => void requestPermission()}>
+                <Button
+                  variant="outline"
+                  onClick={() => void requestPermission()}
+                >
                   Enable browser notifications
                 </Button>
               )}
@@ -61,11 +67,7 @@ export function ReminderSettingsCard() {
           <Field>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
-                <FieldLabel>Test a reminder</FieldLabel>
-                <p className="text-xs text-muted-foreground">
-                  Shows an in-app toast and, when allowed, one system notification. The app must stay
-                  open.
-                </p>
+                <FieldLabel>Test notification</FieldLabel>
               </div>
               <Button variant="outline" onClick={sendTestNotification}>
                 <BellRing data-icon="inline-start" />
@@ -76,7 +78,7 @@ export function ReminderSettingsCard() {
 
           <Field>
             <div className="flex items-center justify-between gap-4 text-sm">
-              <span className="text-muted-foreground">Currently due</span>
+              <span className="text-muted-foreground">Due now</span>
               <span className="tabular-nums">{due.length}</span>
             </div>
             <div className="flex items-center justify-between gap-4 text-sm">

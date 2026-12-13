@@ -1,8 +1,13 @@
 "use client"
 
-import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
 import { Skeleton } from "@workspace/ui/components/skeleton"
-import { useDashboardWidgets } from "@/hooks/useDashboardWidgets"
+import { Layers3 } from "lucide-react"
 import {
   Table,
   TableBody,
@@ -15,9 +20,6 @@ import { usePlatformRanking } from "@/hooks/usePlatformRanking"
 import type { PlatformRankingItem } from "@/types"
 
 export function PlatformRankingTable() {
-  const [widgets] = useDashboardWidgets()
-  if (!widgets.showPlatformRanking) return null
-
   const { data, isLoading, error } = usePlatformRanking()
 
   if (isLoading) {
@@ -37,7 +39,9 @@ export function PlatformRankingTable() {
     return (
       <Card>
         <CardContent className="pt-6">
-          <p className="text-sm text-destructive">Failed to load platform ranking: {error}</p>
+          <p className="text-sm text-destructive">
+            Failed to load platform ranking: {error}
+          </p>
         </CardContent>
       </Card>
     )
@@ -46,11 +50,18 @@ export function PlatformRankingTable() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Platform Conversion Ranking</CardTitle>
+        <CardTitle>
+          <Layers3 /> Platform conversion
+        </CardTitle>
+        {data.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Share of applications that led to an offer.
+          </p>
+        )}
       </CardHeader>
       <CardContent>
         {data.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No data yet.</p>
+          <p className="text-sm text-muted-foreground">No platform data.</p>
         ) : (
           <Table>
             <TableHeader>
@@ -66,8 +77,12 @@ export function PlatformRankingTable() {
                 <TableRow key={item.id}>
                   <TableCell className="font-medium">{item.name}</TableCell>
                   <TableCell className="text-right">{item.total}</TableCell>
-                  <TableCell className="text-right">{item.conversions}</TableCell>
-                  <TableCell className="text-right">{item.conversion_rate}%</TableCell>
+                  <TableCell className="text-right">
+                    {item.conversions}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {item.conversion_rate}%
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

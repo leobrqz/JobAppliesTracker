@@ -1,4 +1,7 @@
 "use client"
+import { Plus, Search } from "lucide-react"
+import { PageHeader } from "../PageHeader"
+import { Input } from "@workspace/ui/components/input"
 
 import { useState } from "react"
 import { Button } from "@workspace/ui/components/button"
@@ -10,6 +13,7 @@ import { CompanyTable } from "./CompanyTable"
 
 export default function CompaniesPage() {
   const { data, isLoading, error, refetch } = useCompanies()
+  const [query, setQuery] = useState("")
   const [formOpen, setFormOpen] = useState(false)
   const [selected, setSelected] = useState<CompanyResponse | null>(null)
 
@@ -25,12 +29,23 @@ export default function CompaniesPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold">Companies</h1>
+      <PageHeader title="Companies">
+        <Button onClick={openCreate}>
+          <Plus />
+          New Company
+        </Button>
+      </PageHeader>
 
-      <div className="flex justify-end">
-        <Button onClick={openCreate}>New Company</Button>
+      <div className="directory-search">
+        <Search />
+        <Input
+          type="search"
+          aria-label="Filter companies"
+          placeholder="Find companies by name…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
       </div>
-
       {isLoading ? (
         <div className="flex flex-col gap-2">
           {[0, 1, 2, 3].map((i) => (
@@ -38,9 +53,18 @@ export default function CompaniesPage() {
           ))}
         </div>
       ) : error ? (
-        <p className="text-sm text-destructive">Failed to load companies: {error}</p>
+        <p className="text-sm text-destructive">
+          Failed to load companies: {error}
+        </p>
       ) : (
-        <CompanyTable data={data} onEdit={openEdit} onRefresh={refetch} />
+        <CompanyTable
+          query={query}
+          data={data.filter((item) =>
+            item.name.toLowerCase().includes(query.trim().toLowerCase())
+          )}
+          onEdit={openEdit}
+          onRefresh={refetch}
+        />
       )}
 
       <CompanyForm

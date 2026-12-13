@@ -1,11 +1,17 @@
 "use client"
 
+import { PageHeader } from "../PageHeader"
 import * as React from "react"
 import { ApplicationsTablePreferencesCard } from "./ApplicationsTablePreferencesCard"
 import { DataManagementCard } from "./DataManagementCard"
 import { ReminderSettingsCard } from "./ReminderSettingsCard"
 import { StagesSettingsCard } from "./StagesSettingsCard"
-import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
 import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 import { Button } from "@workspace/ui/components/button"
@@ -64,7 +70,9 @@ function SettingsHashScroll() {
     const target = window.location.hash.replace(/^#/, "")
     if (!target) return
     const id = window.setTimeout(() => {
-      document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" })
+      document
+        .getElementById(target)
+        ?.scrollIntoView({ behavior: "instant", block: "start" })
     }, 100)
     return () => window.clearTimeout(id)
   }, [])
@@ -75,271 +83,263 @@ export default function SettingsPage() {
   const [widgets, setWidgets] = useDashboardWidgets()
   const [calendarExpanded, setCalendarExpanded] = usePreference<boolean>(
     "dashboard-calendar-strip-expanded",
-    true,
+    true
   )
-  const [timeFormat, setTimeFormat] = usePreference<"12h" | "24h">("display.timeFormat", "12h")
-  const [timeZone, setTimeZone] = usePreference<TimeZoneValue>("display.timeZone", "auto")
+  const [timeFormat, setTimeFormat] = usePreference<"12h" | "24h">(
+    "display.timeFormat",
+    "12h"
+  )
+  const [timeZone, setTimeZone] = usePreference<TimeZoneValue>(
+    "display.timeZone",
+    "auto"
+  )
   const [locale, setLocale] = usePreference<string>("display.locale", "en-US")
-  const [skillsCopyFormat, setSkillsCopyFormat] = usePreference<"bullet" | "comma">(
-    "profile.skills.copyFormat",
-    "bullet",
+  const [showProgress, setShowProgress] = usePreference(
+    "profile.showProgress",
+    true
   )
+  const [skillsCopyFormat, setSkillsCopyFormat] = usePreference<
+    "bullet" | "comma"
+  >("profile.skills.copyFormat", "bullet")
 
   return (
     <div className="flex flex-col gap-4">
       <SettingsHashScroll />
-      <h1 className="text-2xl font-semibold">Settings</h1>
-      <Card>
-        <CardHeader>
-          <div className="space-y-1">
-            <CardTitle className="text-base">Dashboard</CardTitle>
-            <p className="text-xs text-muted-foreground">
-              Choose which widgets are shown on your dashboard.
-            </p>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <FieldGroup>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Summary cards</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Show the applications, response rate, and average days per stage cards.
-                  </p>
-                </div>
-                <Switch
-                  checked={widgets.showSummary}
-                  onCheckedChange={(checked) =>
-                    setWidgets({ ...widgets, showSummary: checked })
-                  }
-                  aria-label="Show summary cards"
-                />
-              </div>
-            </Field>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Dashboard calendar strip</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Show the weekly calendar strip on the dashboard.
-                  </p>
-                </div>
-                <Switch
-                  checked={widgets.showCalendarStrip}
-                  onCheckedChange={(checked) =>
-                    setWidgets({ ...widgets, showCalendarStrip: checked })
-                  }
-                  aria-label="Show dashboard calendar strip"
-                />
-              </div>
-            </Field>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Calendar strip expanded by default</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    When visible, start with the calendar strip expanded instead of collapsed.
-                  </p>
-                </div>
-                <Switch
-                  checked={calendarExpanded}
-                  onCheckedChange={(checked) => setCalendarExpanded(checked)}
-                  aria-label="Dashboard calendar strip expanded"
-                />
-              </div>
-            </Field>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Stage distribution chart</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Show the stage distribution pie chart on the dashboard.
-                  </p>
-                </div>
-                <Switch
-                  checked={widgets.showStatusDistribution}
-                  onCheckedChange={(checked) =>
-                    setWidgets({ ...widgets, showStatusDistribution: checked })
-                  }
-                  aria-label="Show stage distribution chart"
-                />
-              </div>
-            </Field>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Applications per month</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Show the six-month application timeline chart on the dashboard.
-                  </p>
-                </div>
-                <Switch
-                  checked={widgets.showTimeline}
-                  onCheckedChange={(checked) => setWidgets({ ...widgets, showTimeline: checked })}
-                  aria-label="Show applications per month chart"
-                />
-              </div>
-            </Field>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Recent applications</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Show the recent applications list on the dashboard.
-                  </p>
-                </div>
-                <Switch
-                  checked={widgets.showRecentApplications}
-                  onCheckedChange={(checked) =>
-                    setWidgets({ ...widgets, showRecentApplications: checked })
-                  }
-                  aria-label="Show recent applications list"
-                />
-              </div>
-            </Field>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Platform ranking</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Show the platform conversion ranking table on the dashboard.
-                  </p>
-                </div>
-                <Switch
-                  checked={widgets.showPlatformRanking}
-                  onCheckedChange={(checked) =>
-                    setWidgets({ ...widgets, showPlatformRanking: checked })
-                  }
-                  aria-label="Show platform ranking table"
-                />
-              </div>
-            </Field>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Weekly heatmap</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Show the weekly activity heatmap on the dashboard.
-                  </p>
-                </div>
-                <Switch
-                  checked={widgets.showWeeklyHeatmap}
-                  onCheckedChange={(checked) =>
-                    setWidgets({ ...widgets, showWeeklyHeatmap: checked })
-                  }
-                  aria-label="Show weekly heatmap"
-                />
-              </div>
-            </Field>
-          </FieldGroup>
-        </CardContent>
-      </Card>
+      <PageHeader title="Settings" />
+      <div className="preferences">
+        <nav aria-label="Settings sections">
+          {Object.entries({
+            dashboard: "Dashboard",
+            reminders: "Reminders",
+            "pipeline-stages": "Pipeline stages",
+            "applications-table": "Table columns",
+            "data-management": "Data & backups",
+            display: "Time & locale",
+            "profile-sections": "Profile",
+          }).map(([id, label]) => (
+            <a key={id} href={"#" + id}>
+              {label}
+            </a>
+          ))}
+        </nav>
+        <div className="grid min-w-0 grid-cols-1 gap-5">
+          <Card id="dashboard">
+            <CardHeader>
+              <CardTitle className="text-base">Dashboard</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <FieldGroup>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Summary cards</FieldLabel>
+                    <Switch
+                      checked={widgets.showSummary}
+                      onCheckedChange={(checked) =>
+                        setWidgets({ ...widgets, showSummary: checked })
+                      }
+                      aria-label="Show summary cards"
+                    />
+                  </div>
+                </Field>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Weekly agenda</FieldLabel>
+                    <Switch
+                      checked={widgets.showCalendarStrip}
+                      onCheckedChange={(checked) =>
+                        setWidgets({ ...widgets, showCalendarStrip: checked })
+                      }
+                      aria-label="Show dashboard agenda"
+                    />
+                  </div>
+                </Field>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Expand agenda by default</FieldLabel>
+                    <Switch
+                      checked={calendarExpanded}
+                      onCheckedChange={(checked) =>
+                        setCalendarExpanded(checked)
+                      }
+                      aria-label="Dashboard agenda expanded"
+                    />
+                  </div>
+                </Field>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Pipeline by stage</FieldLabel>
+                    <Switch
+                      checked={widgets.showStatusDistribution}
+                      onCheckedChange={(checked) =>
+                        setWidgets({
+                          ...widgets,
+                          showStatusDistribution: checked,
+                        })
+                      }
+                      aria-label="Show stage distribution chart"
+                    />
+                  </div>
+                </Field>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Applications by month</FieldLabel>
+                    <Switch
+                      checked={widgets.showTimeline}
+                      onCheckedChange={(checked) =>
+                        setWidgets({ ...widgets, showTimeline: checked })
+                      }
+                      aria-label="Show applications per month chart"
+                    />
+                  </div>
+                </Field>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Recent applications</FieldLabel>
+                    <Switch
+                      checked={widgets.showRecentApplications}
+                      onCheckedChange={(checked) =>
+                        setWidgets({
+                          ...widgets,
+                          showRecentApplications: checked,
+                        })
+                      }
+                      aria-label="Show recent applications list"
+                    />
+                  </div>
+                </Field>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Platform conversion</FieldLabel>
+                    <Switch
+                      checked={widgets.showPlatformRanking}
+                      onCheckedChange={(checked) =>
+                        setWidgets({ ...widgets, showPlatformRanking: checked })
+                      }
+                      aria-label="Show platform ranking table"
+                    />
+                  </div>
+                </Field>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Application activity</FieldLabel>
+                    <Switch
+                      checked={widgets.showWeeklyHeatmap}
+                      onCheckedChange={(checked) =>
+                        setWidgets({ ...widgets, showWeeklyHeatmap: checked })
+                      }
+                      aria-label="Show weekly heatmap"
+                    />
+                  </div>
+                </Field>
+              </FieldGroup>
+            </CardContent>
+          </Card>
 
-      <ReminderSettingsCard />
+          <ReminderSettingsCard />
 
-      <StagesSettingsCard />
+          <StagesSettingsCard />
 
-      <ApplicationsTablePreferencesCard />
+          <ApplicationsTablePreferencesCard />
 
-      <DataManagementCard />
+          <DataManagementCard />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Time & Locale</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <FieldGroup>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Time format</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    How appointment times are displayed in lists and calendars.
-                  </p>
-                </div>
-                <Select
-                  value={timeFormat}
-                  onValueChange={(value) => setTimeFormat(value as "12h" | "24h")}
-                >
-                  <SelectTrigger className="w-32">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="12h">12-hour</SelectItem>
-                    <SelectItem value="24h">24-hour</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </Field>
+          <Card id="display">
+            <CardHeader>
+              <CardTitle className="text-base">Time & locale</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <FieldGroup>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Time format</FieldLabel>
+                    <Select
+                      value={timeFormat}
+                      onValueChange={(value) =>
+                        setTimeFormat(value as "12h" | "24h")
+                      }
+                    >
+                      <SelectTrigger className="w-32">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="12h">12-hour</SelectItem>
+                        <SelectItem value="24h">24-hour</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </Field>
 
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Timezone</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Leave as Auto to follow your browser timezone, or pick an IANA timezone like
-                    Europe/Berlin.
-                  </p>
-                </div>
-                <TimezoneCombobox value={timeZone} onChange={setTimeZone} />
-              </div>
-            </Field>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Timezone</FieldLabel>
+                    <TimezoneCombobox value={timeZone} onChange={setTimeZone} />
+                  </div>
+                </Field>
 
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Locale</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Controls date and number formatting. Interface language is English only for now.
-                  </p>
-                </div>
-                <Select value={locale} onValueChange={setLocale}>
-                  <SelectTrigger className="w-56">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="en-US">English (United States)</SelectItem>
-                    <SelectItem value="pt-BR">Português (Brasil)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </Field>
-          </FieldGroup>
-        </CardContent>
-      </Card>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Date and number format</FieldLabel>
+                    <Select value={locale} onValueChange={setLocale}>
+                      <SelectTrigger className="w-56">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="en-US">
+                          English (United States)
+                        </SelectItem>
+                        <SelectItem value="pt-BR">
+                          Português (Brasil)
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </Field>
+              </FieldGroup>
+            </CardContent>
+          </Card>
 
-      <Card id="profile-sections">
-        <CardHeader>
-          <CardTitle className="text-base">Profile Sections</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <FieldGroup>
-            <Field>
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <FieldLabel>Skills copy format</FieldLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Choose how a skills group is copied from the Profile page.
-                  </p>
-                </div>
-                <Select
-                  value={skillsCopyFormat}
-                  onValueChange={(value) => setSkillsCopyFormat(value as "bullet" | "comma")}
-                >
-                  <SelectTrigger className="w-56">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="bullet">Bullet-point style</SelectItem>
-                    <SelectItem value="comma">Comma separated</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </Field>
-          </FieldGroup>
-        </CardContent>
-      </Card>
+          <Card id="profile-sections">
+            <CardHeader>
+              <CardTitle className="text-base">Profile</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <FieldGroup>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel htmlFor="profile-progress">
+                      Show progress on incomplete profiles
+                    </FieldLabel>
+                    <Switch
+                      id="profile-progress"
+                      checked={showProgress}
+                      onCheckedChange={setShowProgress}
+                    />
+                  </div>
+                </Field>
+                <Field>
+                  <div className="flex items-center justify-between gap-4">
+                    <FieldLabel>Skills copy format</FieldLabel>
+                    <Select
+                      value={skillsCopyFormat}
+                      onValueChange={(value) =>
+                        setSkillsCopyFormat(value as "bullet" | "comma")
+                      }
+                    >
+                      <SelectTrigger className="w-56">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="bullet">Bullet points</SelectItem>
+                        <SelectItem value="comma">Comma separated</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </Field>
+              </FieldGroup>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
   )
 }
@@ -355,7 +355,7 @@ function TimezoneCombobox({ value, onChange }: TimezoneComboboxProps) {
 
   const label =
     current === "auto"
-      ? "Auto"
+      ? "Auto (browser)"
       : TIME_ZONES.includes(current as (typeof TIME_ZONES)[number])
         ? current
         : current
@@ -368,9 +368,7 @@ function TimezoneCombobox({ value, onChange }: TimezoneComboboxProps) {
           className="w-56 justify-between"
           aria-label="Select timezone"
         >
-          <span className="truncate text-left">
-            {label}
-          </span>
+          <span className="truncate text-left">{label}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-72 p-0">

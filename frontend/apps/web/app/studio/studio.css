@@ -1,0 +1,328 @@
+.page[data-route="/studio"] {
+  max-width: 1290px;
+}
+.studio {
+  font-size: 0.86rem;
+  min-width: 0;
+}
+.studio .page-heading {
+  margin-bottom: 26px;
+}
+.studio fieldset {
+  min-width: 0;
+}
+.studio-sources,
+.studio-review {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.studio-review {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 34%);
+  align-items: start;
+}
+.studio section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 14px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: clamp(16px, 2vw, 24px);
+  box-shadow: 0 1px 3px #10182805;
+}
+.studio h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  letter-spacing: -0.025em;
+  font-weight: 610;
+  font-size: 1rem;
+}
+.studio h2 svg {
+  color: var(--primary);
+  width: 19px;
+}
+.studio-sources h2 {
+  margin-bottom: 6px;
+}
+.studio :is(input:not([hidden], [type="checkbox"]), textarea, select, .studio-upload) {
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 10px;
+  background: var(--background);
+  font-size: 0.83rem;
+  transition: border-color 160ms;
+}
+.studio select {
+  text-overflow: ellipsis;
+}
+.studio :is(input, textarea, select):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--primary) 25%, transparent);
+  border-color: var(--primary);
+}
+.studio :disabled {
+  opacity: 0.6;
+}
+.studio-upload {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border-style: dashed !important;
+  justify-content: center;
+}
+.studio-upload span {
+  font-size: 0.73rem;
+  color: var(--muted-foreground);
+}
+.studio button.studio-upload:hover {
+  border-color: var(--primary);
+}
+.studio textarea {
+  resize: vertical;
+  line-height: 1.7;
+  width: 100%;
+  padding: 14px;
+}
+.studio-sources textarea {
+  flex: 1 0 clamp(220px, 35vh, 500px);
+}
+.studio-row,
+.studio-footer,
+.doc-controls,
+.score-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.studio-row :is(input, select) {
+  width: 0;
+  flex: 1;
+}
+.studio-row [data-slot="button"] {
+  height: 36px;
+}
+.studio-footer,
+.doc-controls {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.studio-footer {
+  margin-top: 18px;
+}
+.studio .match {
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px;
+  border-radius: 6px;
+}
+.studio .match:hover {
+  background: var(--muted);
+}
+.studio .match strong {
+  color: var(--primary);
+}
+.doc-tabs {
+  display: flex;
+  gap: 2px;
+  background: var(--muted);
+  padding: 3px;
+  border-radius: 8px;
+}
+.doc-tabs button {
+  font-size: 0.8rem;
+  padding: 5px 10px;
+  color: var(--muted-foreground);
+  font-weight: 530;
+}
+.doc-tabs button[aria-pressed="true"] {
+  background: var(--card);
+  border-radius: 6px;
+  box-shadow: 0 1px 3px #0001;
+  color: var(--foreground);
+}
+.studio .document {
+  position: sticky;
+  top: 16px;
+  padding: 16px;
+}
+.studio .paper {
+  height: clamp(340px, calc(100dvh - 355px), 930px);
+  line-height: 1.75;
+  padding: clamp(14px, 3vw, 44px);
+  font-size: 0.9rem;
+}
+.studio .paper.classic {
+  font-family: Georgia, serif;
+  font-size: 1rem;
+}
+.document .studio-footer {
+  margin-top: 0;
+}
+.studio-report {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.studio-report section {
+  gap: 15px;
+  padding: 19px;
+  overflow-wrap: anywhere;
+}
+.studio p,
+.studio summary {
+  font-size: 0.81rem;
+  color: var(--muted-foreground);
+  line-height: 1.55;
+}
+.studio-report details {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.studio-report summary {
+  cursor: pointer;
+}
+.studio-report summary:hover {
+  color: var(--foreground);
+}
+.studio-report details p,
+.studio blockquote,
+.term-list {
+  margin-top: 9px;
+}
+.studio blockquote {
+  border-left: 2px solid var(--input);
+  padding-left: 10px;
+  line-height: 1.6;
+  font-size: 0.8rem;
+}
+.score-line {
+  justify-content: space-between;
+}
+.score-line strong {
+  font-size: 2.6rem;
+  font-weight: 560;
+  letter-spacing: -0.06em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.score-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  font-size: 0.8rem;
+  gap: 7px;
+}
+.score-row span + span {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.score-row progress {
+  grid-column: 1/-1;
+  width: 100%;
+  height: 5px;
+  border-radius: 10px;
+  overflow: hidden;
+  accent-color: var(--primary);
+  border: none;
+  background: var(--muted);
+}
+.score-row progress::-webkit-progress-bar {
+  background: var(--muted);
+}
+.score-row progress::-webkit-progress-value {
+  background: var(--primary);
+  border-radius: 8px;
+  transition: width 0.3s ease;
+}
+.term-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.term-list button {
+  color: var(--amber);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  max-width: 100%;
+}
+.term-list button[data-found="true"] {
+  color: var(--primary);
+}
+.term-list button:is(:hover, [aria-pressed="true"]) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.evidence {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.evidence p,
+.evidence label {
+  display: block;
+  margin-top: 13px;
+}
+.evidence textarea {
+  margin: 8px 0;
+}
+@container (max-width:800px) {
+  .studio-sources,
+  .studio-review {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .studio .document {
+    position: static;
+  }
+  .studio-sources textarea {
+    flex-basis: 180px;
+  }
+  .studio .paper {
+    height: 310px;
+  }
+  .studio-report {
+    grid-row: 1;
+  }
+  .studio .document {
+    grid-row: 2;
+  }
+}
+@container (max-width:430px) {
+  .studio-row {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .studio-sources .studio-row:has(button) select {
+    width: 100%;
+    flex: auto;
+  }
+  .studio-sources .studio-row button {
+    flex: 1;
+  }
+  .studio-upload {
+    flex-wrap: wrap;
+  }
+  .studio-upload span {
+    font-size: 0.68rem;
+  }
+  .studio .document {
+    padding: 11px;
+  }
+  .doc-tabs button {
+    padding: 6px;
+    font-size: 0.75rem;
+  }
+  .studio :is(input:not([hidden]), textarea, select) {
+    font-size: 1rem;
+  }
+}

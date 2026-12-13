@@ -65,11 +65,10 @@ export function DataManagementCard() {
         <div className="flex flex-col gap-1">
           <CardTitle className="flex items-center gap-2 text-base">
             <DatabaseBackup className="size-4" aria-hidden="true" />
-            Data, attachments and export
+            Data & backups
           </CardTitle>
           <p className="text-xs text-muted-foreground">
-            Download a ZIP with a consistent database snapshot and every uploaded attachment. Restoring
-            validates the archive first and keeps an automatic pre-restore backup.
+            The backup ZIP includes all records and attachments.
           </p>
         </div>
       </CardHeader>
@@ -95,9 +94,7 @@ export function DataManagementCard() {
             Restore from a backup
           </h3>
           <p id="restore-help" className="text-xs text-muted-foreground">
-            The restore replaces the current database and attachments. A pre-restore backup is saved in
-            the storage folder before anything changes. Invalid, incomplete or oversized files are
-            rejected without touching your data.
+            Restoring replaces all records and attachments. JobTracker saves a backup first.
           </p>
 
           <div className="space-y-1">
@@ -144,8 +141,7 @@ export function DataManagementCard() {
               <AlertDialogHeader>
                 <AlertDialogTitle>Restore this backup?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Your current database and attachments will be replaced by the contents of {file?.name}.
-                  A pre-restore backup is kept in the storage folder so this can be undone.
+                  Replace all records and attachments with {file?.name}? A backup will be saved in the storage folder.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

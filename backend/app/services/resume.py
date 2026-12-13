@@ -36,7 +36,8 @@ def get_resumes(db: Session, archived: bool = False) -> list[Resume]:
     return query.order_by(Resume.created_at.desc()).all()
 
 
-def upload_resume(db: Session, name: str, description: str | None, data: bytes) -> Resume:
+def upload_resume(db: Session, name: str, description: str | None, data: bytes, *, application=None,
+                  before_commit=None) -> Resume:
     clean_name = name.strip()
     if not clean_name:
         raise HTTPException(status_code=422, detail="Resume name is required")
@@ -44,12 +45,21 @@ def upload_resume(db: Session, name: str, description: str | None, data: bytes) 
     stored_path = save_file(f"resumes/{safe_name}", data)
     resume = Resume(name=name, description=description, file_path=stored_path)
     db.add(resume)
+    if application is not None:
+        application.resume = resume
     try:
+        if before_commit:
+            db.flush()
+            before_commit(resume)
         db.commit()
     except IntegrityError:
         db.rollback()
         delete_file(stored_path)
         raise HTTPException(status_code=409, detail="A resume with this name already exists")
+    except Exception:
+        db.rollback()
+        delete_file(stored_path)
+        raise
     db.refresh(resume)
     return resume
 

@@ -1,5 +1,7 @@
 "use client"
 
+import { FileText, CloudUpload, Upload } from "lucide-react"
+import Link from "next/link"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 import {
@@ -14,11 +16,27 @@ import {
   AlertDialogTrigger,
 } from "@workspace/ui/components/alert-dialog"
 import { Button } from "@workspace/ui/components/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog"
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
 import { Input } from "@workspace/ui/components/input"
 import { Label } from "@workspace/ui/components/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import { Textarea } from "@workspace/ui/components/textarea"
 import { formatDate } from "@/lib/display"
@@ -44,9 +62,15 @@ export function ResumesSection() {
   const [editName, setEditName] = useState("")
   const [editDesc, setEditDesc] = useState("")
 
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
+  const [uploading, setUploading] = useState(false)
+  const [drag, setDrag] = useState(false)
+  async function handleFile(file?: File) {
+    if (!file || uploading) return
+    if (!/\.(pdf|docx)$/i.test(file.name)) {
+      toast.error("Choose a PDF or DOCX file")
+      return
+    }
+    setUploading(true)
 
     const formData = new FormData()
     formData.append("file", file)
@@ -59,7 +83,7 @@ export function ResumesSection() {
       toast.success("Resume uploaded")
       refetch()
     }
-    e.target.value = ""
+    setUploading(false)
   }
 
   function openEdit(resume: ResumeResponse) {
@@ -70,7 +94,10 @@ export function ResumesSection() {
 
   async function handleEditSave() {
     if (!editTarget) return
-    const result = await updateResume(editTarget.id, { name: editName.trim(), description: editDesc.trim() || undefined })
+    const result = await updateResume(editTarget.id, {
+      name: editName.trim(),
+      description: editDesc.trim() || undefined,
+    })
     if (result.error) {
       toast.error(result.error)
     } else {
@@ -83,32 +110,44 @@ export function ResumesSection() {
   async function handleArchive(id: number) {
     const result = await archiveResume(id)
     if (result.error) toast.error(result.error)
-    else { toast.success("Resume archived"); refetch() }
+    else {
+      toast.success("Resume archived")
+      refetch()
+    }
   }
 
   async function handleRestore(id: number) {
     const result = await restoreResume(id)
     if (result.error) toast.error(result.error)
-    else { toast.success("Resume restored"); refetch() }
+    else {
+      toast.success("Resume restored")
+      refetch()
+    }
   }
 
   async function handleDelete(id: number) {
     const result = await deleteResume(id)
     if (result.error) toast.error(result.error)
-    else { toast.success("Resume deleted"); refetch() }
+    else {
+      toast.success("Resume deleted")
+      refetch()
+    }
   }
 
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base">Resumes</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-base">
+            <FileText />
+            Resumes
+          </CardTitle>
           <div className="flex items-center gap-2">
             <Select
               value={showArchived ? "archived" : "active"}
               onValueChange={(v) => setShowArchived(v === "archived")}
             >
-              <SelectTrigger className="w-28 h-8 text-xs">
+              <SelectTrigger className="h-8 w-fit text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -118,15 +157,26 @@ export function ResumesSection() {
             </Select>
             {!showArchived && (
               <>
-                <Button size="sm" onClick={() => fileInputRef.current?.click()}>
-                  Upload
-                </Button>
+                {data.length > 0 && (
+                  <Button
+                    variant="outline"
+                    disabled={uploading}
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload />
+                    Upload
+                  </Button>
+                )}
                 <input
                   ref={fileInputRef}
                   type="file"
                   accept=".pdf,.docx"
                   className="hidden"
-                  onChange={handleFileChange}
+                  onChange={(e) => {
+                    void handleFile(e.target.files?.[0])
+                    e.target.value = ""
+                  }}
                 />
               </>
             )}
@@ -137,48 +187,109 @@ export function ResumesSection() {
       <CardContent>
         {isLoading ? (
           <div className="space-y-2">
-            {[0, 1].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
+            {[0, 1].map((i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
           </div>
         ) : error ? (
-          <p className="text-sm text-destructive">Failed to load resumes: {error}</p>
+          <p className="text-sm text-destructive">
+            Failed to load resumes: {error}
+          </p>
         ) : data.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No resumes {showArchived ? "archived" : "uploaded"} yet.</p>
+          showArchived ? (
+            <p className="text-muted-foreground">No archived resumes.</p>
+          ) : (
+            <button
+              className="dropzone"
+              disabled={uploading}
+              data-drag={drag}
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDrag(true)
+              }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setDrag(false)
+                void handleFile(e.dataTransfer.files[0])
+              }}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <CloudUpload />
+              <span>
+                {uploading ? (
+                  "Uploading…"
+                ) : (
+                  <>
+                    <b>Upload resume</b> or drop a file
+                  </>
+                )}
+              </span>
+              <small>PDF or DOCX</small>
+            </button>
+          )
         ) : (
           <ul className="space-y-3">
             {data.map((resume) => (
-              <li key={resume.id} className="flex items-center justify-between gap-4 rounded-md border p-3">
+              <li
+                key={resume.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"
+              >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{resume.name}</p>
                   {resume.description && (
-                    <p className="truncate text-xs text-muted-foreground">{resume.description}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {resume.description}
+                    </p>
                   )}
                   <p className="text-xs text-muted-foreground">
                     {formatDate(resume.created_at, locale)}
                   </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {!showArchived && (
                     <>
-                      <Button variant="ghost" size="sm" onClick={() => downloadResume(resume.id, resume.name)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => downloadResume(resume.id, resume.name)}
+                      >
                         Download
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => openEdit(resume)}>
+                      <Button asChild variant="ghost" size="sm">
+                        <Link href={`/studio?resume=${resume.id}`}>Analyze</Link>
+                      </Button>
+                      <Button asChild variant="ghost" size="sm">
+                        <Link href={`/assistant?resume=${resume.id}`}>Ask assistant</Link>
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openEdit(resume)}
+                      >
                         Edit
                       </Button>
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
-                          <Button variant="ghost" size="sm">Archive</Button>
+                          <Button variant="ghost" size="sm">
+                            Archive
+                          </Button>
                         </AlertDialogTrigger>
                         <AlertDialogContent>
                           <AlertDialogHeader>
                             <AlertDialogTitle>Archive resume?</AlertDialogTitle>
                             <AlertDialogDescription>
-                              &quot;{resume.name}&quot; will be moved to archived resumes.
+                              &quot;{resume.name}&quot; will be moved to
+                              archived resumes.
                             </AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
                             <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction onClick={() => handleArchive(resume.id)}>Archive</AlertDialogAction>
+                            <AlertDialogAction
+                              onClick={() => handleArchive(resume.id)}
+                            >
+                              Archive
+                            </AlertDialogAction>
                           </AlertDialogFooter>
                         </AlertDialogContent>
                       </AlertDialog>
@@ -187,25 +298,36 @@ export function ResumesSection() {
                   {showArchived && (
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
-                        <Button variant="ghost" size="sm">Restore</Button>
+                        <Button variant="ghost" size="sm">
+                          Restore
+                        </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
                           <AlertDialogTitle>Restore resume?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            &quot;{resume.name}&quot; will be moved back to active resumes.
+                            &quot;{resume.name}&quot; will be moved back to
+                            active resumes.
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction onClick={() => handleRestore(resume.id)}>Restore</AlertDialogAction>
+                          <AlertDialogAction
+                            onClick={() => handleRestore(resume.id)}
+                          >
+                            Restore
+                          </AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>
                     </AlertDialog>
                   )}
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
-                      <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive hover:text-destructive"
+                      >
                         Delete
                       </Button>
                     </AlertDialogTrigger>
@@ -213,14 +335,15 @@ export function ResumesSection() {
                       <AlertDialogHeader>
                         <AlertDialogTitle>Delete resume?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          &quot;{resume.name}&quot; will be permanently deleted along with its file.
+                          &quot;{resume.name}&quot; will be permanently deleted
+                          along with its file.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction
                           onClick={() => handleDelete(resume.id)}
-                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                          className="text-destructive-foreground bg-destructive hover:bg-destructive/90"
                         >
                           Delete
                         </AlertDialogAction>
@@ -234,7 +357,12 @@ export function ResumesSection() {
         )}
       </CardContent>
 
-      <Dialog open={editTarget !== null} onOpenChange={(open) => { if (!open) setEditTarget(null) }}>
+      <Dialog
+        open={editTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditTarget(null)
+        }}
+      >
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Edit Resume</DialogTitle>
@@ -242,7 +370,11 @@ export function ResumesSection() {
           <div className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor="edit-name">Name</Label>
-              <Input id="edit-name" value={editName} onChange={(e) => setEditName(e.target.value)} />
+              <Input
+                id="edit-name"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+              />
             </div>
             <div className="space-y-1">
               <Label htmlFor="edit-desc">Description</Label>
@@ -254,7 +386,9 @@ export function ResumesSection() {
               />
             </div>
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setEditTarget(null)}>Cancel</Button>
+              <Button variant="outline" onClick={() => setEditTarget(null)}>
+                Cancel
+              </Button>
               <Button onClick={handleEditSave}>Save</Button>
             </div>
           </div>

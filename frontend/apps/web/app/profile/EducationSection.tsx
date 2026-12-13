@@ -1,9 +1,10 @@
 "use client"
+import {ConfirmRemoval} from "./ConfirmRemoval"
 
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@workspace/ui/components/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog"
 import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
@@ -108,10 +109,7 @@ export function EducationSection() {
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-col gap-1">
-            <CardTitle className="text-base">Education</CardTitle>
-            <CardDescription>Manage education entries and highlights.</CardDescription>
-          </div>
+          <CardTitle className="text-base">Education</CardTitle>
           <Button size="sm" onClick={() => { setEditEntry(null); setEntryForm(EMPTY_FORM); setEntryOpen(true) }}>Add Education</Button>
         </div>
       </CardHeader>
@@ -135,7 +133,7 @@ export function EducationSection() {
                   <Button variant="ghost" size="sm" onClick={() => moveEntry(entry.id, 1)} disabled={index === entries.length - 1}>Down</Button>
                   <Button variant="ghost" size="sm" onClick={() => copyEntry(entry)}>Copy</Button>
                   <Button variant="ghost" size="sm" onClick={() => { setEditEntry(entry); setEntryForm({ institution: entry.institution, degree: entry.degree, field_of_study: entry.field_of_study ?? "", start_date: entry.start_date ?? "", end_date: entry.end_date ?? "", description: entry.description ?? "" }); setEntryOpen(true) }}>Edit</Button>
-                  <Button variant="ghost" size="sm" onClick={async () => { const r = await deleteProfileEducation(entry.id); if (r.error) toast.error(r.error); else { toast.success("Education deleted"); refetch() } }}>Delete</Button>
+                  <ConfirmRemoval item="education" onConfirm={async () => { const r = await deleteProfileEducation(entry.id); if (r.error) toast.error(r.error); else { toast.success("Education deleted"); refetch() } }}/>
                 </div>
               </div>
               <Separator />
@@ -150,7 +148,7 @@ export function EducationSection() {
                     <Button variant="ghost" size="sm" onClick={() => moveHighlight(entry, highlight.id, -1)} disabled={idx === 0}>Up</Button>
                     <Button variant="ghost" size="sm" onClick={() => moveHighlight(entry, highlight.id, 1)} disabled={idx === entry.highlights.length - 1}>Down</Button>
                     <Button variant="ghost" size="sm" onClick={() => { setHighlightEntryId(entry.id); setEditHighlight(highlight); setHighlightValue(highlight.content); setHighlightOpen(true) }}>Edit</Button>
-                    <Button variant="ghost" size="sm" onClick={async () => { const r = await deleteProfileEducationHighlight(highlight.id); if (r.error) toast.error(r.error); else { toast.success("Highlight deleted"); refetch() } }}>Delete</Button>
+                    <ConfirmRemoval item="education highlight" onConfirm={async () => { const r = await deleteProfileEducationHighlight(highlight.id); if (r.error) toast.error(r.error); else { toast.success("Highlight deleted"); refetch() } }}/>
                   </div>
                 ))}
               </div>

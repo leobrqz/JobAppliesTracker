@@ -1,8 +1,17 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
-import { BookmarkPlus, Download, LayoutGrid, Link2, Settings, Table2 } from "lucide-react"
+import { PageHeader } from "../PageHeader"
+import { Plus } from "lucide-react"
+import { useState, useEffect } from "react"
+import {
+  BookmarkPlus,
+  Download,
+  LayoutGrid,
+  Link2,
+  Settings,
+  Table2,
+} from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import {
@@ -25,26 +34,33 @@ import { ApplicationTable } from "./ApplicationTable"
 import { JobCaptureDialog } from "./JobCaptureDialog"
 
 export default function ApplicationsPage() {
-  const [filters, setFilters] = useState<ApplicationFilters>({ archived: false })
+  const [filters, setFilters] = useState<ApplicationFilters>({
+    archived: false,
+  })
   const [formOpen, setFormOpen] = useState(false)
   const [formIntent, setFormIntent] = useState<"saved" | "active">("active")
   const [selected, setSelected] = useState<ApplicationResponse | null>(null)
   const [captureOpen, setCaptureOpen] = useState(false)
-  const [view, setView] = usePreference<"table" | "board">("applications.view", "table")
+  const [view, setView] = usePreference<"table" | "board">(
+    "applications.view",
+    "table"
+  )
 
   const { data, isLoading, error, refetch, setData } = useApplications(filters)
   const { data: platforms } = usePlatforms()
   const { map: resumeMap } = useResumeMap()
   const { data: companies } = useCompanies()
 
-  const platformMap = Object.fromEntries(platforms.map((p) => [p.id, p.name])) as Record<number, string>
+  const platformMap = Object.fromEntries(
+    platforms.map((p) => [p.id, p.name])
+  ) as Record<number, string>
   const hasActiveFilters = Boolean(
     filters.q ||
-      filters.work_mode ||
-      filters.status ||
-      filters.stage ||
-      filters.platform_id != null ||
-      filters.company_id != null,
+    filters.work_mode ||
+    filters.status ||
+    filters.stage ||
+    filters.platform_id != null ||
+    filters.company_id != null
   )
 
   function openCreate(intent: "saved" | "active" = "active") {
@@ -53,6 +69,22 @@ export default function ApplicationsPage() {
     setFormOpen(true)
   }
 
+  useEffect(() => {
+    function checkAction() {
+      const hash = window.location.hash
+      if (hash !== "#new" && hash !== "#save") return
+      openCreate(hash === "#save" ? "saved" : "active")
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+      )
+    }
+    checkAction()
+    window.addEventListener("hashchange", checkAction)
+    return () => window.removeEventListener("hashchange", checkAction)
+  }, [])
+
   function openEdit(application: ApplicationResponse) {
     setSelected(application)
     setFormIntent("active")
@@ -60,13 +92,33 @@ export default function ApplicationsPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Applications</h1>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Applications"
+        subtitle={filters.archived ? "Archived applications" : undefined}
+      >
+        <Button variant="outline" onClick={() => setCaptureOpen(true)}>
+          <Link2 data-icon="inline-start" />
+          Capture from URL
+        </Button>
+        <Button variant="outline" onClick={() => openCreate("saved")}>
+          <BookmarkPlus data-icon="inline-start" />
+          Save job
+        </Button>
+        <Button onClick={() => openCreate("active")}>
+          <Plus />
+          New Application
+        </Button>
+      </PageHeader>
 
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="application-toolbar">
         <ApplicationFiltersBar filters={filters} onChange={setFilters} />
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <div role="group" aria-label="Application view" className="flex items-center gap-1">
+          <div
+            role="group"
+            aria-label="Application view"
+            className="view-choice"
+          >
             <Button
               variant={view === "table" ? "secondary" : "outline"}
               size="sm"
@@ -87,16 +139,24 @@ export default function ApplicationsPage() {
             </Button>
           </div>
           <Button variant="outline" asChild>
-            <a href={applicationsCsvUrl(filters.archived ?? false)} download>
+            <a
+              href={applicationsCsvUrl(filters.archived ?? false)}
+              download
+              aria-label="Export CSV"
+              title="Export CSV"
+            >
               <Download data-icon="inline-start" aria-hidden="true" />
-              Export CSV
+              <span className="hidden sm:inline">Export CSV</span>
             </a>
           </Button>
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button variant="outline" size="icon" asChild>
-                  <Link href="/settings#applications-table" aria-label="Customize table columns">
+                  <Link
+                    href="/settings#applications-table"
+                    aria-label="Customize table columns"
+                  >
                     <Settings />
                   </Link>
                 </Button>
@@ -104,15 +164,6 @@ export default function ApplicationsPage() {
               <TooltipContent>Customize table columns</TooltipContent>
             </Tooltip>
           </TooltipProvider>
-          <Button variant="outline" onClick={() => setCaptureOpen(true)}>
-            <Link2 data-icon="inline-start" />
-            Quick capture
-          </Button>
-          <Button variant="outline" onClick={() => openCreate("saved")}>
-            <BookmarkPlus data-icon="inline-start" />
-            Save Job
-          </Button>
-          <Button onClick={() => openCreate("active")}>New Application</Button>
         </div>
       </div>
 
@@ -123,13 +174,24 @@ export default function ApplicationsPage() {
           ))}
         </div>
       ) : error ? (
-        <p className="text-sm text-destructive">Failed to load applications: {error}</p>
+        <div role="alert" className="text-sm">
+          Could not load applications. {error}{" "}
+          <Button variant="link" onClick={refetch}>
+            Retry
+          </Button>
+        </div>
+      ) : !data.length && !hasActiveFilters && !filters.archived ? (
+        <div className="start-panel">
+          <h2>No applications yet</h2>
+        </div>
       ) : view === "board" ? (
         <ApplicationBoard
           data={data}
           platforms={platformMap}
           hasActiveFilters={hasActiveFilters}
-          onClearFilters={() => setFilters({ archived: filters.archived ?? false })}
+          onClearFilters={() =>
+            setFilters({ archived: filters.archived ?? false })
+          }
           onEdit={openEdit}
           onRefresh={(updater) => {
             if (updater) {
@@ -147,7 +209,9 @@ export default function ApplicationsPage() {
           companies={companies}
           archived={filters.archived ?? false}
           hasActiveFilters={hasActiveFilters}
-          onClearFilters={() => setFilters({ archived: filters.archived ?? false })}
+          onClearFilters={() =>
+            setFilters({ archived: filters.archived ?? false })
+          }
           onEdit={openEdit}
           onRefresh={(updater) => {
             if (updater) {
@@ -166,7 +230,11 @@ export default function ApplicationsPage() {
         onSuccess={refetch}
         initialStatus={formIntent}
       />
-      <JobCaptureDialog open={captureOpen} onOpenChange={setCaptureOpen} onSuccess={refetch} />
+      <JobCaptureDialog
+        open={captureOpen}
+        onOpenChange={setCaptureOpen}
+        onSuccess={refetch}
+      />
     </div>
   )
 }

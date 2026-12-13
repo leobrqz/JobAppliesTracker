@@ -242,7 +242,7 @@ export function JobCaptureDialog({ open, onOpenChange, onSuccess }: Props) {
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Only public http/https pages are fetched. Fields stay editable before saving.
+            Public job listings only.
           </p>
         </div>
 

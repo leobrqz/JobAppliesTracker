@@ -1,15 +1,22 @@
 "use client"
 
-import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
 import { Skeleton } from "@workspace/ui/components/skeleton"
-import { useDashboardWidgets } from "@/hooks/useDashboardWidgets"
+import { Grid2x2 } from "lucide-react"
 import { useHeatmap } from "@/hooks/useHeatmap"
 import type { HeatmapItem } from "@/types"
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
 function getISOWeek(date: Date): string {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  const d = new Date(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+  )
   const dayNum = d.getUTCDay() || 7
   d.setUTCDate(d.getUTCDate() + 4 - dayNum)
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
@@ -37,9 +44,6 @@ function intensityClass(count: number): string {
 }
 
 export function WeeklyHeatmap() {
-  const [widgets] = useDashboardWidgets()
-  if (!widgets.showWeeklyHeatmap) return null
-
   const { data, isLoading, error } = useHeatmap()
 
   if (isLoading) {
@@ -59,7 +63,9 @@ export function WeeklyHeatmap() {
     return (
       <Card>
         <CardContent className="pt-6">
-          <p className="text-sm text-destructive">Failed to load heatmap: {error}</p>
+          <p className="text-sm text-destructive">
+            Failed to load heatmap: {error}
+          </p>
         </CardContent>
       </Card>
     )
@@ -69,10 +75,14 @@ export function WeeklyHeatmap() {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Activity Heatmap</CardTitle>
+          <CardTitle>
+            <Grid2x2 /> Application activity
+          </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-muted-foreground">No activity yet.</p>
+          <p className="text-sm text-muted-foreground">
+            No activity.
+          </p>
         </CardContent>
       </Card>
     )
@@ -84,21 +94,28 @@ export function WeeklyHeatmap() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Activity Heatmap</CardTitle>
+        <CardTitle>
+          <Grid2x2 /> Application activity
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
           <div className="inline-block">
             <div className="mb-1 flex gap-1 pl-10">
               {weeks.map((w) => (
-                <div key={w} className="w-5 text-center text-xs text-muted-foreground">
+                <div
+                  key={w}
+                  className="w-5 text-center text-xs text-muted-foreground"
+                >
                   {w.slice(-2)}
                 </div>
               ))}
             </div>
             {DAY_LABELS.map((label, dow) => (
               <div key={dow} className="mb-1 flex items-center gap-1">
-                <span className="w-9 text-right text-xs text-muted-foreground">{label}</span>
+                <span className="w-9 text-right text-xs text-muted-foreground">
+                  {label}
+                </span>
                 {weeks.map((week) => {
                   const count = weekMap.get(week)?.get(dow) ?? 0
                   return (

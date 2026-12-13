@@ -1,9 +1,10 @@
 "use client"
+import {ConfirmRemoval} from "./ConfirmRemoval"
 
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@workspace/ui/components/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog"
 import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
@@ -72,10 +73,7 @@ export function ProjectsSection() {
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-col gap-1">
-            <CardTitle className="text-base">Projects</CardTitle>
-            <CardDescription>Track project experience and reusable descriptions.</CardDescription>
-          </div>
+          <CardTitle className="text-base">Projects</CardTitle>
           <Button size="sm" onClick={() => { setEditEntry(null); setEntryForm(EMPTY_FORM); setEntryOpen(true) }}>Add Project</Button>
         </div>
       </CardHeader>
@@ -91,7 +89,7 @@ export function ProjectsSection() {
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-col gap-1">
                 <p className="text-sm font-medium">{entry.name}</p>
-                <p className="text-xs text-muted-foreground">{entry.role ?? "No role"} | {formatDate(entry.start_date)} - {entry.end_date ? formatDate(entry.end_date) : "Present"}</p>
+                <p className="text-xs text-muted-foreground">{entry.role && entry.role + " · "}{formatDate(entry.start_date)} - {entry.end_date ? formatDate(entry.end_date) : "Present"}</p>
                 {entry.description && <p className="text-sm text-muted-foreground">{entry.description}</p>}
               </div>
               <div className="flex items-center gap-1">
@@ -99,7 +97,7 @@ export function ProjectsSection() {
                 <Button variant="ghost" size="sm" onClick={async () => { const next = moveItem(entries, index, index + 1); const r = await reorderProfileProjects(buildReorderPayload(next)); if (r.error) toast.error(r.error); else refetch() }} disabled={index === entries.length - 1}>Down</Button>
                 <Button variant="ghost" size="sm" onClick={async () => { const ok = await copyText(`${entry.name}\n${entry.description ?? ""}\n${entry.bullets.map((b) => `- ${b.content}`).join("\n")}`.trim()); if (ok) toast.success("Project copied"); else toast.error("Failed to copy") }}>Copy</Button>
                 <Button variant="ghost" size="sm" onClick={() => { setEditEntry(entry); setEntryForm({ name: entry.name, role: entry.role ?? "", url: entry.url ?? "", repository_url: entry.repository_url ?? "", start_date: entry.start_date ?? "", end_date: entry.end_date ?? "", description: entry.description ?? "" }); setEntryOpen(true) }}>Edit</Button>
-                <Button variant="ghost" size="sm" onClick={async () => { const r = await deleteProfileProject(entry.id); if (r.error) toast.error(r.error); else { toast.success("Project deleted"); refetch() } }}>Delete</Button>
+                <ConfirmRemoval item="project" onConfirm={async () => { const r = await deleteProfileProject(entry.id); if (r.error) toast.error(r.error); else { toast.success("Project deleted"); refetch() } }}/>
               </div>
             </div>
             <Separator />
@@ -114,7 +112,7 @@ export function ProjectsSection() {
                   <Button variant="ghost" size="sm" onClick={async () => { const list = [...entry.bullets].sort((a, b) => a.display_order - b.display_order); const next = moveItem(list, bulletIndex, bulletIndex - 1); const r = await reorderProfileProjectBullets(entry.id, buildReorderPayload(next)); if (r.error) toast.error(r.error); else refetch() }} disabled={bulletIndex === 0}>Up</Button>
                   <Button variant="ghost" size="sm" onClick={async () => { const list = [...entry.bullets].sort((a, b) => a.display_order - b.display_order); const next = moveItem(list, bulletIndex, bulletIndex + 1); const r = await reorderProfileProjectBullets(entry.id, buildReorderPayload(next)); if (r.error) toast.error(r.error); else refetch() }} disabled={bulletIndex === entry.bullets.length - 1}>Down</Button>
                   <Button variant="ghost" size="sm" onClick={() => { setEditBullet(bullet); setBulletEntryId(entry.id); setBulletValue(bullet.content); setBulletOpen(true) }}>Edit</Button>
-                  <Button variant="ghost" size="sm" onClick={async () => { const r = await deleteProfileProjectBullet(bullet.id); if (r.error) toast.error(r.error); else { toast.success("Bullet deleted"); refetch() } }}>Delete</Button>
+                  <ConfirmRemoval item="project bullet" onConfirm={async () => { const r = await deleteProfileProjectBullet(bullet.id); if (r.error) toast.error(r.error); else { toast.success("Bullet deleted"); refetch() } }}/>
                 </div>
               ))}
             </div>

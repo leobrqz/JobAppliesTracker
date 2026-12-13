@@ -72,7 +72,6 @@ import {
 } from "@/services/applications.service"
 import type {
   ApplicationResponse,
-  ApplicationUpdate,
   CompanyResponse,
   ResumeResponse,
 } from "@/types"
@@ -389,7 +388,7 @@ export function ApplicationTable({
             onClick={() => setHistoryAppId(row.original.id)}
             aria-label={`Change stage for ${row.original.job_title}`}
           >
-            <Badge variant="secondary">{getValue()}</Badge>
+            <Badge className="stage-tag" data-stage={getValue()} variant="secondary">{getValue()}</Badge>
           </button>
         ),
       }),
@@ -459,7 +458,7 @@ export function ApplicationTable({
       cell: ({ row }) => {
         const app = row.original
         return (
-          <div className="flex items-center justify-end gap-1">
+          <div className="row-actions flex items-center justify-end gap-1">
             {!archived && (
               <>
                 {app.status === "saved" && (
@@ -668,11 +667,15 @@ export function ApplicationTable({
 
   return (
     <TooltipProvider>
+      <select aria-label="Sort applications" className="rounded-md border bg-card p-2 text-sm md:hidden" value={sorting[0]?sorting[0].id+":"+sorting[0].desc:""} onChange={e=>{const [id,desc]=e.target.value.split(":");setSorting(id?[{id,desc:desc==="true"}]:[])}}>
+        <option value="">Default order</option>
+        {table.getAllLeafColumns().filter(column=>column.getCanSort()).flatMap(column=>[false,true].map(desc=><option key={column.id+desc} value={column.id+":"+desc}>{String(column.columnDef.header)} {desc?"↓":"↑"}</option>))}
+      </select>
       <div
         className={cn(
-          "max-h-[calc(100vh-15rem)] overflow-auto rounded-md border bg-card",
+          "application-table max-h-[max(19rem,calc(100dvh-19rem))] overflow-auto rounded-md border bg-card",
           tablePrefs.compactDensity
-            ? "[&_[data-slot=table-head]]:h-8 [&_[data-slot=table-head]]:px-1.5 [&_[data-slot=table-head]]:text-xs [&_[data-slot=table-cell]]:p-1.5 [&_[data-slot=table-cell]]:text-xs"
+            ? "compact [&_[data-slot=table-head]]:h-8 [&_[data-slot=table-head]]:px-1.5 [&_[data-slot=table-head]]:text-xs [&_[data-slot=table-cell]]:p-1.5 [&_[data-slot=table-cell]]:text-xs"
             : "[&_[data-slot=table-head]]:h-9 [&_[data-slot=table-head]]:px-2 [&_[data-slot=table-head]]:text-xs [&_[data-slot=table-head]]:uppercase [&_[data-slot=table-head]]:tracking-wide [&_[data-slot=table-head]]:text-muted-foreground [&_[data-slot=table-cell]]:px-2 [&_[data-slot=table-cell]]:py-1.5",
         )}
       >
@@ -684,9 +687,9 @@ export function ApplicationTable({
                   <TableHead
                     key={header.id}
                     className={header.column.getCanSort() ? "cursor-pointer select-none" : ""}
-                    onClick={header.column.getToggleSortingHandler()}
+                    aria-sort={header.column.getIsSorted()==="asc"?"ascending":header.column.getIsSorted()==="desc"?"descending":undefined}
                   >
-                    {flexRender(header.column.columnDef.header, header.getContext())}
+                    {header.column.getCanSort()?<button type="button" className="uppercase tracking-wide" onClick={header.column.getToggleSortingHandler()}>{flexRender(header.column.columnDef.header,header.getContext())}</button>:flexRender(header.column.columnDef.header,header.getContext())}
                     {header.column.getIsSorted() === "asc" ? " ↑" : header.column.getIsSorted() === "desc" ? " ↓" : ""}
                   </TableHead>
                 ))}
@@ -696,7 +699,7 @@ export function ApplicationTable({
           <TableBody>
             {table.getRowModel().rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={columns.length} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={columns.length} className="whitespace-normal py-8 text-center text-muted-foreground">
                   {hasActiveFilters ? (
                     <span className="inline-flex flex-wrap items-center justify-center gap-2">
                       No applications match these filters.
@@ -709,7 +712,7 @@ export function ApplicationTable({
                   ) : archived ? (
                     "No archived applications."
                   ) : (
-                    "No applications yet. Save a job or add your first application."
+                    "No applications."
                   )}
                 </TableCell>
               </TableRow>
@@ -723,7 +726,7 @@ export function ApplicationTable({
                   )}
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
+                    <TableCell key={cell.id} data-column={cell.column.id} data-label={typeof cell.column.columnDef.header==="string"?cell.column.columnDef.header:undefined}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   ))}

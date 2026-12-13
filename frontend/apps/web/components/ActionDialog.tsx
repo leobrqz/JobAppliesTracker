@@ -183,7 +183,7 @@ export function ActionDialog({ applicationId, action, open, onOpenChange, onSucc
             <Label htmlFor="action-description">Description</Label>
             <Textarea
               id="action-description"
-              placeholder="What needs to happen, and any context…"
+
               rows={2}
               {...register("description")}
             />
@@ -200,7 +200,7 @@ export function ActionDialog({ applicationId, action, open, onOpenChange, onSucc
             </div>
           </div>
           <div className="-mt-1 flex flex-wrap items-center gap-1">
-            <span className="text-xs text-muted-foreground">Quick reminder:</span>
+            <span className="text-xs text-muted-foreground">Remind me</span>
             <Button type="button" variant="outline" size="sm" onClick={() => applyReminderPreset(24)}>
               1 day before
             </Button>
@@ -212,8 +212,7 @@ export function ActionDialog({ applicationId, action, open, onOpenChange, onSucc
             </Button>
           </div>
           <p className="-mt-2 text-xs text-muted-foreground">
-            The reminder cannot be later than the deadline. Browser notifications only fire while
-            JobTracker is open in a tab; in-app reminders appear on every visit.
+            Set the reminder at or before the deadline.
           </p>
 
           <div className="grid grid-cols-2 gap-3">
@@ -272,11 +271,10 @@ export function ActionDialog({ applicationId, action, open, onOpenChange, onSucc
               <Label htmlFor="action-checklist">Checklist</Label>
               <Textarea
                 id="action-checklist"
-                placeholder={"One item per line, e.g.\nReview CV\nSend email"}
+                placeholder="One item per line"
                 rows={3}
                 {...register("checklist")}
               />
-              <p className="text-xs text-muted-foreground">Optional. You can tick and add items later.</p>
             </div>
           )}
 

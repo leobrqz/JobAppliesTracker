@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -37,6 +38,13 @@ def normalize_database_url(url: str) -> str:
 class Settings(BaseSettings):
     DATABASE_URL: str = DEFAULT_DATABASE_URL
     STORAGE_DIR: str = "./storage"
+    OPENAI_API_KEY: SecretStr = SecretStr("")
+    ANTHROPIC_API_KEY: SecretStr = SecretStr("")
+    OPENAI_MODEL: str = "gpt-5.4-mini"
+    ANTHROPIC_MODEL: str = "claude-sonnet-4-6"
+    CODEX_ENABLED: bool = True
+    CODEX_EXECUTABLE: str = ""
+    CODEX_MODEL: str = ""
     CORS_ORIGINS: str = "http://localhost:3000"
     # Extra Host values accepted for browser writes (loopback is always allowed).
     # Needed only when serving the app behind a hostname not present in CORS_ORIGINS.

@@ -34,12 +34,13 @@ import { deleteCompany } from "@/services/companies.service"
 import type { CompanyResponse } from "@/types"
 
 interface Props {
+  query?: string
   data: CompanyResponse[]
   onEdit: (company: CompanyResponse) => void
   onRefresh: () => void
 }
 
-export function CompanyTable({ data, onEdit, onRefresh }: Props) {
+export function CompanyTable({ query, data, onEdit, onRefresh }: Props) {
   const [locale] = usePreference<string>("display.locale", "en-US")
   async function handleDelete(id: number) {
     const result = await deleteCompany(id)
@@ -53,7 +54,7 @@ export function CompanyTable({ data, onEdit, onRefresh }: Props) {
 
   return (
     <TooltipProvider>
-      <div className="rounded-md border">
+      <div className="directory-table rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>
@@ -67,21 +68,37 @@ export function CompanyTable({ data, onEdit, onRefresh }: Props) {
           <TableBody>
             {data.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                  No companies yet.
+                <TableCell
+                  colSpan={5}
+                  className="py-8 text-center whitespace-normal text-muted-foreground"
+                >
+                  {query?.trim()
+                    ? "No matching companies."
+                    : "No companies yet."}
                 </TableCell>
               </TableRow>
             ) : (
               data.map((company) => (
                 <TableRow key={company.id}>
-                  <TableCell className="font-medium">{company.name}</TableCell>
+                  <TableCell className="font-medium">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className="monogram"
+                        aria-hidden
+                        data-tone={company.id % 4}
+                      >
+                        {company.name[0]}
+                      </span>
+                      {company.name}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     {company.website ? (
                       <a
                         href={company.website}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="truncate block max-w-40 text-sm text-primary hover:underline"
+                        className="block max-w-40 truncate text-sm text-primary hover:underline"
                       >
                         {company.website}
                       </a>
@@ -91,7 +108,9 @@ export function CompanyTable({ data, onEdit, onRefresh }: Props) {
                   </TableCell>
                   <TableCell>
                     {company.notes ? (
-                      <span className="truncate block max-w-48 text-sm">{company.notes}</span>
+                      <span className="block max-w-48 truncate text-sm">
+                        {company.notes}
+                      </span>
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}
@@ -109,6 +128,7 @@ export function CompanyTable({ data, onEdit, onRefresh }: Props) {
                                 href={company.website}
                                 target="_blank"
                                 rel="noopener noreferrer"
+                                aria-label={"Open " + company.name + " website"}
                               >
                                 <ExternalLink data-icon="inline-start" />
                               </a>
@@ -119,7 +139,12 @@ export function CompanyTable({ data, onEdit, onRefresh }: Props) {
                       )}
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <Button variant="ghost" size="sm" onClick={() => onEdit(company)}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={"Edit " + company.name}
+                            onClick={() => onEdit(company)}
+                          >
                             <Pencil data-icon="inline-start" />
                           </Button>
                         </TooltipTrigger>
@@ -132,6 +157,7 @@ export function CompanyTable({ data, onEdit, onRefresh }: Props) {
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                aria-label={"Delete " + company.name}
                                 className="text-destructive hover:text-destructive"
                               >
                                 <Trash2 data-icon="inline-start" />
@@ -144,15 +170,16 @@ export function CompanyTable({ data, onEdit, onRefresh }: Props) {
                           <AlertDialogHeader>
                             <AlertDialogTitle>Delete company?</AlertDialogTitle>
                             <AlertDialogDescription>
-                              &quot;{company.name}&quot; will be permanently deleted. Applications linked to
-                              this company will keep their company name as free text.
+                              &quot;{company.name}&quot; will be permanently
+                              deleted. Applications linked to this company will
+                              keep their company name as free text.
                             </AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
                             <AlertDialogCancel>Cancel</AlertDialogCancel>
                             <AlertDialogAction
                               onClick={() => handleDelete(company.id)}
-                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              className="text-destructive-foreground bg-destructive hover:bg-destructive/90"
                             >
                               Delete
                             </AlertDialogAction>

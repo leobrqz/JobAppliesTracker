@@ -1,0 +1,191 @@
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.dashboard .page-heading {
+  margin-bottom: 4px;
+}
+.widget-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.widget-row > :only-child {
+  grid-column: 1/-1;
+}
+.dashboard [data-slot="card"] {
+  padding-block: 20px;
+}
+.dashboard :is([data-slot="card-header"], [data-slot="card-content"]) {
+  padding-inline: 20px;
+}
+.summary {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  font-variant-numeric: tabular-nums;
+}
+.metrics > div {
+  padding: 20px 22px;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  --tone: var(--primary);
+}
+.metrics > div + div {
+  border-left: 1px solid var(--border);
+}
+.metrics > div:nth-child(2) {
+  --tone: var(--violet);
+}
+.metrics > div:nth-child(3) {
+  --tone: var(--amber);
+}
+.metrics > div:nth-child(4) {
+  --tone: var(--blue);
+}
+.metrics span,
+.summary summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.84rem;
+  font-weight: 510;
+}
+.metrics svg {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border-radius: 7px;
+}
+.metrics strong {
+  font-size: 1.85rem;
+  line-height: 1.25;
+  margin-top: 6px;
+  letter-spacing: -0.04em;
+  font-weight: 620;
+}
+.metrics small,
+.summary details {
+  font-size: 0.77rem;
+  color: var(--muted-foreground);
+}
+.summary details {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+.summary summary {
+  font-size: 0.77rem;
+  cursor: pointer;
+  justify-content: space-between;
+}
+.summary details[open] summary {
+  margin-bottom: 12px;
+  color: var(--foreground);
+}
+.summary details[open] svg {
+  transform: rotate(180deg);
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.week button {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  text-align: center;
+  font-size: 0.74rem;
+  color: var(--muted-foreground);
+  padding: 10px 0 14px;
+  border-radius: 8px;
+  transition: background-color 0.2s;
+}
+.week strong {
+  font-size: 0.96rem;
+  font-weight: 560;
+  color: var(--foreground);
+}
+.week button[aria-current="date"] {
+  background: var(--sidebar-accent);
+  color: var(--primary);
+}
+.week button[aria-current="date"] strong {
+  color: inherit;
+}
+.week button:hover {
+  background: var(--muted);
+}
+.week button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.week i {
+  position: absolute;
+  bottom: 5px;
+  left: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.dashboard .start-panel {
+  display: flex;
+  align-items: center;
+  min-height: 128px;
+  padding: 18px;
+  background-position:
+    center,
+    right -76px center;
+}
+.dashboard .start-panel strong {
+  font-weight: 500;
+}
+.dashboard .recharts-wrapper {
+  font-size: 0.73rem;
+}
+.dashboard .recharts-wrapper .recharts-text {
+  fill: var(--muted-foreground);
+}
+@media (max-width: 1100px) {
+  .metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .metrics > div:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+  .metrics > div:nth-child(3) {
+    border-left: 0;
+  }
+  .widget-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .metrics > div {
+    padding: 14px 12px;
+  }
+  .metrics span {
+    flex-direction: column;
+    align-items: flex-start;
+    font-size: 0.8rem;
+    gap: 6px;
+  }
+  .dashboard :is([data-slot="card-header"], [data-slot="card-content"]) {
+    padding-inline: 12px;
+  }
+  .week {
+    gap: 1px;
+  }
+  .dashboard [data-slot="card-header"] {
+    flex-wrap: wrap;
+  }
+}

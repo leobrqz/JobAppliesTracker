@@ -31,6 +31,55 @@ Track applications across platforms, manage companies, schedule interviews, and 
 
 ## Features
 
+### Assistant and knowledge
+
+Open **Knowledge** to add project details, achievements, background, writing style or preferences. **Import** accepts a Markdown or text file with one bullet or paragraph per note. Review the selection before saving. Only selected text goes to the backend. Imports default to private and skip exact matches ignoring accents, whitespace and case.
+
+| Visibility | Assistant | Resume studio |
+| --- | --- | --- |
+| Private | Excluded | Excluded |
+| Chat only | Available | Excluded |
+| Chat & resumes | Available | Available for review before sending |
+
+In **Assistant**, choose a provider, model and effort. Ask in your preferred language. The assistant can look up unarchived jobs, compare them with your profile, save a job, update a contact field or About me, add a skill, and add or correct a note. It proposes one change per turn. Review the exact values before selecting **Apply**. Saving a job creates a bookmark. It never submits an application. Use **History** to resume or delete a conversation.
+
+**Resume** in the chat composer lets you share the text of up to two saved resumes. You can also open **Ask assistant** from Profile. Ask for a comparison, critique or new version. Use **Request changes** to refine a specific draft, then **Save to profile** to create a PDF. Selected resumes stay attached in the conversation until removed. For a scan, use Resume studio to transcribe and verify the text first.
+
+Ask for application metrics, response times, conversion rates or a breakdown for a date range or resume. The backend uses the dashboard calculations. Saved jobs are separate from applications. The response rate counts stage progression or a final outcome as evidence of a reply. You can ask to link a resume by name and job ID. For a saved job, saying you already applied can also propose recording the application date. Check the preview before approving. The app never submits a resume to an employer.
+
+Each question sends the selected provider the message, excerpts from up to eight recent exchanges, a professional profile excerpt without dedicated contact fields, up to eight shared notes, dashboard metrics, up to 30 platforms, 40 job summaries, 100 active resume names, selected resume text and the relevant draft. A search or metrics query can make one additional model call. Changing providers shares recent history with the new provider. Removing a file or changing note visibility affects future retrieval. It does not redact earlier messages, generated drafts or backups. Notes and conversation history live in the workspace SQLite file and are included in full backups.
+
+**Resume studio → Draft → Review & rewrite** ranks shared notes by overlap with the posting. Review or change the selection of up to eight notes. Style and preference notes guide wording. Only evidence from the draft and selected factual notes can support new skills or figures. **Save to knowledge** lets you review and keep a suggested excerpt independently of applying the rewrite.
+
+Enter editing instructions in **Requested changes**. Use **Request changes** on a proposal to revise it again before applying. **Save to profile** saves the displayed text as PDF or DOCX, adding a suffix to duplicate names. Choose **Link to job** to set the planned resume for a saved job or record which version you used for an application. The old file remains in the library. **Attach to job** stores a separate document in the job without changing its linked resume. **Download** exports the document without saving it in the library.
+
+The CLI uses the same services and database. From `backend`, activate the virtual environment or substitute `.venv\Scripts\jat.exe` for `jat` on Windows. Use the IDs and versions printed by the commands.
+
+```sh
+jat profile --lang pt
+jat memory add --kind achievement --scope resume --text "Automated monthly reconciliation with SQL."
+jat memory list --q SQL --json
+jat memory edit 1 --version 1 --scope chat
+jat ask "Which saved jobs match my experience?" --provider codex --effort high
+jat ask "Compare these two resumes for the analyst role" --resume 1 --resume 2
+jat ask "Show my response rate in April 2026 for resume #1" --provider anthropic
+jat ask "Save the analyst role at Example" --provider openai --json
+jat apply 2
+jat dismiss 3
+```
+
+Use `--thread` with the ID from a previous answer to continue a chat. Use `--model` and `--effort` to override provider defaults. Codex runs with tools disabled. All providers request the same validated backend actions and cannot execute shell commands through chat.
+
+### Resume studio
+
+Compare a saved application, job description or posting URL with your profile, a saved resume, pasted text, PDF, DOCX or image. Review the extracted text, inspect weighted requirements and evidence, then edit a tailored draft and cover letter. Preview the PDF, export PDF or DOCX, or attach a version to its application. Compare saved jobs by keyword coverage. Scores are transparent estimates, not hiring predictions.
+
+The score, text PDF and DOCX imports, basic draft and exports need no API key. For AI editing and scans, install [Codex CLI](https://developers.openai.com/codex/cli/), run `codex login` with ChatGPT under the account running the backend, then select **Send to Codex**. Existing ChatGPT sessions work without an API key. The backend starts the [Codex App Server](https://developers.openai.com/codex/app-server/) over stdio only when selected. Each request uses an ephemeral, read-only thread. Set `CODEX_ENABLED=false` to disable it, `CODEX_EXECUTABLE` to override binary detection, or `CODEX_MODEL` to override the CLI model. Restart the backend after editing `backend/.env`.
+
+Choose **Draft → Review & rewrite**, select the provider, model and effort, then send the draft and job details. Scanned imports ask before sending images. The browser remembers the last selections separately for scans and rewrites. The Codex picker reads available models and effort levels from the backend’s signed-in account. Its choices apply only to the current turn and leave the CLI configuration unchanged.
+
+Codex uses the signed-in account’s allowance. You may also set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in `backend/.env` for separately billed API use. Direct API choices come from a curated list plus the configured model. Model access depends on your account. No model runs on your computer. Keep keys out of frontend settings and version control. Use this unauthenticated app on a trusted computer with the backend bound to loopback. See [setup, scoring and limitations](research/cvporvaga.md) in Portuguese.
+
 ### Applications (spreadsheet view)
 
 The applications page is a compact spreadsheet:

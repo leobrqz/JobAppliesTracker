@@ -239,7 +239,7 @@ export function AppointmentDialog({ applicationId, appointment, open, onOpenChan
             </div>
           </div>
           <p className="-mt-2 text-xs text-muted-foreground">
-            Leave the end time empty for an open-ended appointment. When set, it must be later than the start.
+            End time is optional and must follow the start time.
           </p>
 
           <div className="space-y-1">
@@ -249,7 +249,7 @@ export function AppointmentDialog({ applicationId, appointment, open, onOpenChan
 
           <div className="space-y-1">
             <Label htmlFor="appt-notes">Notes</Label>
-            <Textarea id="appt-notes" placeholder="Additional notes…" rows={2} {...register("notes")} />
+            <Textarea id="appt-notes"  rows={2} {...register("notes")} />
           </div>
 
           <div className="flex items-center gap-2">

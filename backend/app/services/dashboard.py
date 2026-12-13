@@ -17,9 +17,10 @@ from app.schemas.dashboard import (
 )
 
 
-def get_summary(db: Session) -> DashboardSummary:
+def get_summary(db: Session, *, filters: tuple = ()) -> DashboardSummary:
     # Saved jobs are pre-application bookmarks, not part of the pipeline.
     pipeline_filter = (
+        *filters,
         Application.archived_at.is_(None),
         Application.status != "saved",
     )
@@ -31,7 +32,7 @@ def get_summary(db: Session) -> DashboardSummary:
     )
     total_saved = (
         db.query(func.count(Application.id))
-        .filter(Application.archived_at.is_(None), Application.status == "saved")
+        .filter(*filters, Application.archived_at.is_(None), Application.status == "saved")
         .scalar()
         or 0
     )

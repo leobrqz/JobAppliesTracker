@@ -1,4 +1,5 @@
 "use client"
+import {ConfirmRemoval} from "./ConfirmRemoval"
 
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -14,7 +15,7 @@ import {
   AlertDialogTrigger,
 } from "@workspace/ui/components/alert-dialog"
 import { Button } from "@workspace/ui/components/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog"
 import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
@@ -179,10 +180,7 @@ export function ExperienceSection() {
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-col gap-1">
-            <CardTitle className="text-base">Experience</CardTitle>
-            <CardDescription>Manage employment history entries and bullet points.</CardDescription>
-          </div>
+          <CardTitle className="text-base">Experience</CardTitle>
           <Button size="sm" onClick={openCreateEntry}>Add Experience</Button>
         </div>
       </CardHeader>
@@ -251,7 +249,7 @@ export function ExperienceSection() {
                         Down
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => openEditBullet(entry.id, bullet)}>Edit</Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDeleteBullet(bullet.id)}>Delete</Button>
+                      <ConfirmRemoval item="bullet" onConfirm={()=>handleDeleteBullet(bullet.id)}/>
                     </div>
                   ))
                 )}

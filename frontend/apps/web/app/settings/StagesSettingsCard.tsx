@@ -109,8 +109,7 @@ export function StagesSettingsCard() {
         <div className="space-y-1">
           <CardTitle className="text-base">Pipeline stages</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Rename stages freely: every application and history entry follows the new name. Stages that
-            are still in use cannot be deleted, so the history is never lost.
+            Renaming a stage updates its history. Only unused stages can be deleted.
           </p>
         </div>
       </CardHeader>
@@ -195,8 +194,7 @@ export function StagesSettingsCard() {
                       <AlertDialogHeader>
                         <AlertDialogTitle>Delete the “{stage.name}” stage?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          This stage is unused, so removing it keeps every application and history entry
-                          intact.
+                          This stage has no linked applications.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
@@ -214,7 +212,7 @@ export function StagesSettingsCard() {
         <div className="flex flex-wrap items-center gap-2 border-t pt-3">
           <Input
             aria-label="New stage name"
-            placeholder="New stage name, e.g. technical interview"
+            placeholder="Stage name"
             value={newStage}
             onChange={(event) => setNewStage(event.target.value)}
             onKeyDown={(event) => {

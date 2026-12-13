@@ -1,0 +1,37 @@
+.page[data-route="/knowledge"] {
+  max-width: 1000px;
+}
+.knowledge {
+  font-size: 0.9rem;
+}
+.knowledge select,
+.note-dialog select,
+.note-dialog textarea {
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  background: var(--background);
+  font-size: 0.875rem;
+  max-width: 100%;
+}
+.note-dialog select {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+}
+.note-dialog textarea {
+  line-height: 1.6;
+  padding: 12px;
+  resize: vertical;
+}
+.note-dialog {
+  overflow: auto;
+}
+.knowledge article button {
+  height: 30px;
+  width: 30px;
+}
+.knowledge article button:hover {
+  color: var(--foreground);
+}

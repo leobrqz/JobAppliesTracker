@@ -1,11 +1,12 @@
 "use client"
+import {ConfirmRemoval} from "./ConfirmRemoval"
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { Settings } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@workspace/ui/components/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog"
 import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
@@ -70,10 +71,7 @@ export function SkillsSection() {
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-col gap-1">
-            <CardTitle className="text-base">Skills</CardTitle>
-            <CardDescription>Group skills into reusable categories.</CardDescription>
-          </div>
+          <CardTitle className="text-base">Skills</CardTitle>
           <div className="flex items-center gap-2">
             <TooltipProvider>
               <Tooltip>
@@ -123,7 +121,7 @@ export function SkillsSection() {
                   Copy
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => { setEditGroup(group); setGroupForm({ name: group.name, description: group.description ?? "" }); setGroupOpen(true) }}>Edit</Button>
-                <Button variant="ghost" size="sm" onClick={async () => { const r = await deleteProfileSkillGroup(group.id); if (r.error) toast.error(r.error); else { toast.success("Group deleted"); refetch() } }}>Delete</Button>
+                <ConfirmRemoval item="skill group" onConfirm={async () => { const r = await deleteProfileSkillGroup(group.id); if (r.error) toast.error(r.error); else { toast.success("Group deleted"); refetch() } }}/>
               </div>
             </div>
             <Separator />
@@ -138,7 +136,7 @@ export function SkillsSection() {
                   <Button variant="ghost" size="sm" onClick={async () => { const list = [...group.items].sort((a, b) => a.display_order - b.display_order); const r = await reorderProfileSkillItems(group.id, buildReorderPayload(moveItem(list, itemIndex, itemIndex - 1))); if (r.error) toast.error(r.error); else refetch() }} disabled={itemIndex === 0}>Up</Button>
                   <Button variant="ghost" size="sm" onClick={async () => { const list = [...group.items].sort((a, b) => a.display_order - b.display_order); const r = await reorderProfileSkillItems(group.id, buildReorderPayload(moveItem(list, itemIndex, itemIndex + 1))); if (r.error) toast.error(r.error); else refetch() }} disabled={itemIndex === group.items.length - 1}>Down</Button>
                   <Button variant="ghost" size="sm" onClick={() => { setEditItem(item); setGroupIdForItem(group.id); setItemForm({ name: item.name, level: item.level ?? "" }); setItemOpen(true) }}>Edit</Button>
-                  <Button variant="ghost" size="sm" onClick={async () => { const r = await deleteProfileSkillItem(item.id); if (r.error) toast.error(r.error); else { toast.success("Skill deleted"); refetch() } }}>Delete</Button>
+                  <ConfirmRemoval item="skill item" onConfirm={async () => { const r = await deleteProfileSkillItem(item.id); if (r.error) toast.error(r.error); else { toast.success("Skill deleted"); refetch() } }}/>
                 </div>
               ))}
             </div>

@@ -222,9 +222,6 @@ export function JobWorkspaceDialog({
               <div className="rounded-md border border-dashed p-6 text-center">
                 <ListTodo className="mx-auto size-6 text-muted-foreground" aria-hidden />
                 <p className="mt-2 text-sm font-medium">No actions yet</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Track what is next for this job: a follow-up email, a deadline, a reminder.
-                </p>
               </div>
             ) : (
               <div className="flex flex-col gap-2">
@@ -282,9 +279,6 @@ export function JobWorkspaceDialog({
               <div className="rounded-md border border-dashed p-6 text-center">
                 <UserRound className="mx-auto size-6 text-muted-foreground" aria-hidden />
                 <p className="mt-2 text-sm font-medium">No contacts yet</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Keep recruiters and hiring managers in one place, linked to this job.
-                </p>
               </div>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">

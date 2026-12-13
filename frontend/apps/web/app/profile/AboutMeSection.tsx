@@ -1,10 +1,22 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { Pencil, Plus, AlignLeft, Copy } from "lucide-react"
+import { useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@workspace/ui/components/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog"
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
 import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import { Textarea } from "@workspace/ui/components/textarea"
@@ -17,9 +29,7 @@ export function AboutMeSection() {
   const [description, setDescription] = useState("")
   const [editOpen, setEditOpen] = useState(false)
 
-  useEffect(() => {
-    setDescription(data?.description ?? "")
-  }, [data])
+  const saved = data?.description ?? ""
 
   async function save() {
     const result = await updateProfileAboutMe({ description })
@@ -35,45 +45,72 @@ export function AboutMeSection() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">About me</CardTitle>
-        <CardDescription>Short personal description for applications.</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {isLoading ? (
-          <Skeleton className="h-24 w-full" />
-        ) : error ? (
-          <p className="text-sm text-destructive">Failed to load About me: {error}</p>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <div className="rounded-md border p-3">
-              <p className="text-sm whitespace-pre-wrap">
-                {description || "No description added yet."}
-              </p>
-            </div>
-            <div className="flex justify-end gap-2">
+        <div className="flex items-center justify-between">
+          <CardTitle>
+            <AlignLeft />
+            About me
+          </CardTitle>
+          <div className="flex gap-1">
+            {saved && (
               <Button
-                variant="outline"
+                variant="ghost"
+                size="icon"
+                aria-label="Copy bio"
                 onClick={async () => {
-                  const ok = await copyText(description)
-                  if (ok) toast.success("About me copied")
+                  if (await copyText(saved)) toast.success("About me copied")
                   else toast.error("Failed to copy")
                 }}
               >
-                Copy
+                <Copy />
               </Button>
-              <Button onClick={() => setEditOpen(true)}>Edit</Button>
-            </div>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isLoading || !!error}
+              onClick={() => {
+                setDescription(saved)
+                setEditOpen(true)
+              }}
+            >
+              {saved ? (
+                <>
+                  <Pencil />
+                  Edit
+                </>
+              ) : (
+                <>
+                  <Plus />
+                  Add bio
+                </>
+              )}
+            </Button>
           </div>
-        )}
-      </CardContent>
+        </div>
+      </CardHeader>
+      {(isLoading || error || saved) && (
+        <CardContent>
+          {isLoading ? (
+            <Skeleton className="h-14" />
+          ) : error ? (
+            <Button variant="link" onClick={refetch}>
+              Could not load bio. Retry
+            </Button>
+          ) : (
+            <p className="whitespace-pre-wrap">{saved}</p>
+          )}
+        </CardContent>
+      )}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit About me</DialogTitle>
+            <DialogTitle>{saved ? "Edit bio" : "Add bio"}</DialogTitle>
           </DialogHeader>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="about-me-description">Description</FieldLabel>
+              <FieldLabel htmlFor="about-me-description">
+                Description
+              </FieldLabel>
               <Textarea
                 id="about-me-description"
                 value={description}
@@ -83,7 +120,9 @@ export function AboutMeSection() {
             </Field>
           </FieldGroup>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
             <Button onClick={save}>Save</Button>
           </DialogFooter>
         </DialogContent>

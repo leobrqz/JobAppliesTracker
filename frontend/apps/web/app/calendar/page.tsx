@@ -1,4 +1,6 @@
 "use client"
+import { Plus } from "lucide-react"
+import { PageHeader } from "../PageHeader"
 
 import "temporal-polyfill/global"
 
@@ -188,12 +190,7 @@ export default function CalendarPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold">Calendar</h1>
-        <div className="flex justify-end">
-          <Button onClick={openCreate}>New Appointment</Button>
-        </div>
-      </div>
+      <PageHeader title="Calendar" subtitle={<span suppressHydrationWarning>{timeZoneId.replaceAll("_"," ")}</span>}><Button onClick={openCreate}><Plus/>New Appointment</Button></PageHeader>
 
       <div className="sx-calendar-page-wrapper" style={{ isolation: "isolate" }}>
         <CalendarPageScheduleX

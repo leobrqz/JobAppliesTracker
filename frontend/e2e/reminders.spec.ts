@@ -5,7 +5,7 @@ function localIso(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:00`
 }
 
-test("a due reminder appears in-app and in the sidebar bell", async ({ page, request }) => {
+test("a due reminder appears in-app and in the reminder bell", async ({ page, request }) => {
   const applications = await request.get("http://localhost:8000/api/applications/")
   expect(applications.ok()).toBeTruthy()
   const application = (await applications.json())[0]
@@ -31,7 +31,7 @@ test("a due reminder appears in-app and in the sidebar bell", async ({ page, req
 
     await page.getByRole("button", { name: /Reminders, 1 due/i }).click()
     await expect(page.getByText("E2E follow-up", { exact: true })).toBeVisible()
-    await expect(page.getByText(/only fire while the app is open/i)).toBeVisible()
+    await expect(page.getByText(/keep jobtracker open to receive reminders/i)).toBeVisible()
 
     await page.reload()
     await expect(page.getByRole("button", { name: /Reminders, 1 due/i })).toBeVisible()

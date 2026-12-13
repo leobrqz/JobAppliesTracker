@@ -35,7 +35,7 @@ describe("ReminderSettingsCard", () => {
     const user = userEvent.setup()
     render(<ReminderSettingsCard />)
 
-    expect(screen.getByText(/checks them every minute while it is open/i)).toBeInTheDocument()
+    expect(screen.getByText(/keep jobtracker open to receive reminders/i)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: /enable browser notifications/i }))
     expect(mockRequestPermission).toHaveBeenCalled()
   })
@@ -44,7 +44,7 @@ describe("ReminderSettingsCard", () => {
     mockReminders.permission = "denied"
     render(<ReminderSettingsCard />)
 
-    expect(screen.getByText(/blocked by the browser/i)).toBeInTheDocument()
+    expect(screen.getByText(/^blocked$/i)).toBeInTheDocument()
     expect(screen.getByText(/in-app reminders still appear/i)).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /enable browser notifications/i })).not.toBeInTheDocument()
   })
