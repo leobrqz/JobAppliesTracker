@@ -342,9 +342,19 @@ def _serialize_appointment(appointment) -> dict:
     }
 
 
-def _show_appointment(args, payload: dict) -> None:
-    fields = ("id", "application_id", "title", "type", "platform", "starts_at", "ends_at")
-    _print_json_or_table(args, payload, ["field", "value"], [[key, payload[key]] for key in fields])
+def _show_appointment(args, item) -> None:
+    if args.json:
+        write_json(_serialize_appointment(item))
+        return
+    print_table(["field", "value"], [
+        ["id", item.id],
+        ["application_id", item.application_id],
+        ["title", item.title],
+        ["type", item.type],
+        ["platform", item.platform],
+        ["starts_at", item.starts_at.isoformat()],
+        ["ends_at", item.ends_at.isoformat() if item.ends_at else None],
+    ])
 
 
 def _require_application(db, application_id: int | None) -> None:
@@ -364,13 +374,14 @@ def cmd_appointments(args) -> int:
     end = parse_datetime(args.end)
     with SessionLocal() as db:
         appointments = get_appointments(db, application_id=args.application_id, start=start, end=end)
-        payload = [_serialize_appointment(appointment) for appointment in appointments]
-    _print_json_or_table(
-        args,
-        payload,
-        ["id", "starts", "title", "type", "application"],
-        [[item["id"], item["starts_at"], item["title"], item["type"], item["application_id"] or ""] for item in payload],
-    )
+        if args.json:
+            write_json([_serialize_appointment(item) for item in appointments])
+        else:
+            print_table(
+                ["id", "starts", "title", "type", "application"],
+                [[item.id, item.starts_at.isoformat(), item.title, item.type, item.application_id]
+                 for item in appointments],
+            )
     return EXIT_OK
 
 
@@ -395,8 +406,7 @@ def cmd_appointment_add(args) -> int:
     with SessionLocal() as db:
         _require_application(db, data.application_id)
         appointment = create_appointment(db, data)
-        payload = _serialize_appointment(appointment)
-    _show_appointment(args, payload)
+        _show_appointment(args, appointment)
     return EXIT_OK
 
 
@@ -430,8 +440,7 @@ def cmd_appointment_edit(args) -> int:
             return fail(f"appointment {args.id} not found", as_json=args.json)
         _require_application(db, data.application_id)
         appointment = update_appointment(db, args.id, data)
-        payload = _serialize_appointment(appointment)
-    _show_appointment(args, payload)
+        _show_appointment(args, appointment)
     return EXIT_OK
 
 

@@ -228,6 +228,11 @@ def test_cli_manages_companies_platforms_appointments_and_resumes(cli, sqlite_db
     assert "Technical interview" in summary.stdout
     assert "private-link" not in summary.stdout
     assert "private details" not in summary.stdout
+    calendar = cli("appointments")
+    assert calendar.returncode == 0, calendar.stderr
+    assert "Technical interview" in calendar.stdout
+    assert "private-link" not in calendar.stdout
+    assert "private details" not in calendar.stdout
     listed = json.loads(cli("appointments", "--json").stdout)
     assert listed[0]["meeting_url"].endswith("/private-link")
     assert [row["title"] for row in listed] == ["Technical interview"]
