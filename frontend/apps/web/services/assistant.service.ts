@@ -1,5 +1,6 @@
-import { apiRequest } from "./api-client"
-import type { ProviderOption } from "./studio.service"
+﻿import { apiRequest } from "./api-client"
+import type { DashboardSummary } from "@/types"
+import type { ProviderOption, ModelChoice } from "./studio.service"
 
 export const kinds = {
   achievement: "Achievement",
@@ -27,7 +28,8 @@ export type Memory = Note & {
 export type Threads = {
   providers: ProviderOption[]
   resumes?: ResumeRef[]
-  threads: { id: string; title: string }[]
+  threads: Thread[]
+  streaming?: boolean
 }
 export type ResumeRef = { id: number; name: string }
 export const actions = {
@@ -40,7 +42,9 @@ export const actions = {
   profile: "Update profile",
 }
 export type Turn = {
-  attachments?: ResumeRef[]
+  version?: number
+  extra?: Results
+  attachments?: (ResumeRef & { kind?: string; title?: string })[]
   id: number
   thread: string
   question: string
@@ -53,7 +57,7 @@ export type Turn = {
     values: Record<string, string | number>
     previous?: string
     saved?: ResumeRef
-    link?: { job: string; resume: string; previous?: string; status: string }
+    link?: { job: string; resume?: string; previous?: string | null; status: string }
   }
 }
 
@@ -84,4 +88,30 @@ export function saveNote(note: Note, row?: Memory, source = "manual") {
         "PUT"
       )
     : assistant<Memory>("notes", { ...note, source })
+}
+
+export type Thread = {id:string;title:string;pinned?:boolean;parent?:string}
+export type Mention = {kind:"job"|"resume"|"experience"|"project"; id:number; title:string}
+export type ChatFile = {name:string;text:string}
+export type Branch = {thread:string|null;turns:Turn[]}
+export type ToolStep = {id:string;name:string;status:"running"|"done"|"error";summary?:string}
+export type Source = {id:number;title:string;kind:string}
+export type Results = {
+ tools?: ToolStep[]
+ sources?: Source[]
+ jobs?: {total:number; items:{id:number;role:string;company:string|null;status:string;stage:string;mode:string;date:string;resume_id:number|null}[]}
+ metrics?:DashboardSummary
+ usage?:{input_tokens:number;output_tokens:number;cost_usd:number|null}
+ mentions?: Mention[]
+ files?: {name:string}[]
+}
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "")
+export const streamUrl = API_BASE + "/api/assistant/stream"
+
+export function extractFile(file:File, choice?: ModelChoice){
+ const body = new FormData()
+ body.set("file",file)
+ if(choice) for (const [key,value] of Object.entries(choice)) if(value) body.set(key,value)
+ return apiRequest<ChatFile>("/api/assistant/files",{method:"POST",body})
 }

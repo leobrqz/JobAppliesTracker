@@ -30,8 +30,19 @@ import {
 import { Report } from "./Report"
 import { ProviderDialog } from "./ProviderDialog"
 import { kinds, saveNote, type Memory } from "@/services/assistant.service"
+import { CanvasEditor } from "./CanvasEditor"
+import type { Snapshot } from "./canvas"
 
-type Props = {
+export type EditorProps = {
+  original: Inputs
+  initial: Review
+  jobId: number
+  back: (work?: Snapshot) => void
+  opened?: Snapshot
+  source?: string
+}
+
+type ReviewProps = {
   original: Inputs
   initial: Review
   jobId: number
@@ -39,7 +50,7 @@ type Props = {
 }
 type Tab = "Original" | "Draft" | "Cover letter"
 
-export function Editor({ original, initial, jobId, back }: Props) {
+function ReviewEditor({ original, initial, jobId, back }: ReviewProps) {
   const [baseline, setBaseline] = useState(initial)
   const [report, setReport] = useState(initial)
   const [draft, setDraft] = useState<string>()
@@ -628,5 +639,26 @@ export function Editor({ original, initial, jobId, back }: Props) {
         )}
       </div>
     </div>
+  )
+}
+
+export function Editor(props: EditorProps) {
+  if (props.opened) {
+    return (
+      <CanvasEditor
+        snapshot={props.opened}
+        initial={props.initial}
+        back={props.back}
+        source={props.source ?? "Your resume"}
+      />
+    )
+  }
+  return (
+    <ReviewEditor
+      original={props.original}
+      initial={props.initial}
+      jobId={props.jobId}
+      back={() => props.back()}
+    />
   )
 }

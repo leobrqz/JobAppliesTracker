@@ -28,6 +28,8 @@ import {
 } from "@/services/studio.service"
 import type { ApplicationResponse, ResumeResponse } from "@/types"
 import { Editor } from "./Editor"
+import { History } from "./Changes"
+import { plain, structure, type Snapshot } from "./canvas"
 import { ProviderDialog } from "./ProviderDialog"
 import "./studio.css"
 
@@ -46,6 +48,10 @@ export default function Studio() {
   const [showUrl, setShowUrl] = useState(false)
   const [busy, setBusy] = useState("Loading")
   const [report, setReport] = useState<Review>()
+  const [opened,setOpened]=useState<Snapshot>()
+  const [lastCanvas,setLastCanvas]=useState<Snapshot>()
+  const [source,setSource]=useState("Your text")
+  const [draftName,setDraftName]=useState("")
   const [matches, setMatches] = useState<Match[]>()
   const [scanned, setScanned] = useState(false)
   const [pendingScan, setPendingScan] = useState<
@@ -77,6 +83,8 @@ export default function Studio() {
       return
     }
     setScanned(!!data.scanned)
+    setSource(typeof source==="string"?source==="profile"?"Profile":"Saved resume #"+source:source.name.slice(0,160))
+    setDraftName("")
     change({ cv: data.text })
   }
   const loadApplication = useEffectEvent(choose)
@@ -95,6 +103,28 @@ export default function Studio() {
       if (applications.error || library.error)
         toast.error(applications.error || library.error)
       const query = new URLSearchParams(window.location.search)
+      if (query.get("from")==="assistant") {
+        try {
+          const item=JSON.parse(sessionStorage.getItem("jat:studio-draft")??"null")
+          if(typeof item?.cv==="string"&&item.cv.trim()&&item.cv.length<=40000){
+            const name=String(item.name||"Assistant draft").slice(0,160)
+            setInputs({...blank,cv:item.cv})
+            setSource("Assistant · "+name)
+            setDraftName(name)
+            sessionStorage.removeItem("jat:studio-draft")
+            const result=await studio<Review>("canvas/open",{...blank,cv:item.cv})
+            if(!active)return
+            if(result.data){
+              const snapshot={...structure(item.cv,"Assistant · "+name),document_id:crypto.randomUUID(),original:{...blank,cv:item.cv},name,template:"modern" as const,letter:"",job_id:null}
+              setOpened(snapshot)
+              setLastCanvas(snapshot)
+              setReport(result.data)
+            } else toast.error(result.error)
+          }else toast.error("Draft unavailable. Reopen it from the assistant.")
+        }catch{toast.error("Could not open the assistant draft.")}
+        setBusy("")
+        return
+      }
       const app = all.find((a) => a.id === Number(query.get("job")))
       if (app) loadApplication(app)
       const id = Number(query.get("resume")) || app?.resume_id
@@ -176,18 +206,48 @@ export default function Studio() {
       document.getElementById("content")?.scrollTo(0, 0)
     } else toast.error(result.error)
   }
+  async function restore(snapshot:Snapshot){
+    setBusy("Opening draft")
+    const result=await studio<Review>("canvas/open",snapshot.original)
+    setBusy("")
+    if(!result.data){toast.error(result.error);return}
+    setOpened(snapshot)
+    setLastCanvas(snapshot)
+    setInputs(snapshot.original)
+    setSource(snapshot.sources[0]??"Saved version")
+    setJobId(jobs.some(j=>j.id===snapshot.job_id)?snapshot.job_id??0:0)
+    setReport(result.data)
+  }
+  function editDraft(){
+    const name=draftName||["Resume",role,company].filter(Boolean).join(" - ").slice(0,160)
+    const previous=lastCanvas
+    void restore({...structure(cv,source,previous),document_id:previous?.document_id??crypto.randomUUID(),name,template:previous?.template??"modern",letter:previous?.letter??"",original:inputs,job_id:jobId||null})
+  }
   if (report)
     return (
       <Editor
+        key={opened?.document_id}
+        opened={opened}
+        source={source}
         original={inputs}
         initial={report}
         jobId={jobId}
-        back={() => setReport(undefined)}
+        back={(work) => {
+          if(work){
+            setLastCanvas(work)
+            setInputs({...inputs,cv:plain(work)})
+            setDraftName(work.name)
+            setSource("Edited draft")
+          }
+          setOpened(undefined)
+          setReport(undefined)
+        }}
       />
     )
   return (
     <div className="studio">
       <PageHeader title="Resume studio">
+        <History disabled={!!busy} restore={restore}/>
         <select
           aria-label="Document language"
           value={lang}
@@ -340,7 +400,7 @@ export default function Studio() {
               maxLength={40000}
               placeholder="Paste or write your resume"
               value={cv}
-              onChange={(e) => change({ cv: e.target.value })}
+              onChange={(e) => {setSource("Your text");change({ cv: e.target.value })}}
             />
           </section>
         </div>
@@ -354,6 +414,7 @@ export default function Studio() {
           <span className="ml-auto text-sm text-muted-foreground" role="status">
             {busy && busy + "…"}
           </span>
+          <Button variant="outline" disabled={!cv.trim()} onClick={editDraft}>Open canvas</Button>
           <Button
             disabled={job.trim().length < 2 || !cv.trim()}
             onClick={analyze}

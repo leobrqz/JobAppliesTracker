@@ -4,6 +4,55 @@
 .knowledge {
   font-size: 0.9rem;
 }
+.memory-privacy {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 15px;
+}
+.memory-privacy input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+.memory-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  border-bottom: 1px solid var(--border);
+}
+.memory-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+.memory-tabs button[aria-selected="true"] {
+  border-color: var(--primary);
+  color: var(--foreground);
+  font-weight: 550;
+}
+.memory-review-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  padding: 14px;
+}
+.memory-spinner {
+  width: 16px;
+  height: 16px;
+  display: inline-block;
+  border: 2px solid var(--muted-foreground);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: memory-spin 0.7s linear infinite;
+}
+@keyframes memory-spin {
+  to { transform: rotate(360deg); }
+}
 .knowledge select,
 .note-dialog select,
 .note-dialog textarea {
@@ -34,4 +83,17 @@
 }
 .knowledge article button:hover {
   color: var(--foreground);
+}
+@media (max-width: 640px) {
+  .memory-privacy {
+    padding: 12px;
+  }
+  .memory-tabs button {
+    padding-inline: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .memory-spinner {
+    animation-duration: 1.5s;
+  }
 }

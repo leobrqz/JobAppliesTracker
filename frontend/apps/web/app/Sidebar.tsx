@@ -8,6 +8,7 @@ import {
   BookmarkPlus,
   BriefcaseBusiness,
   Building2,
+  CalendarClock,
   CalendarDays,
   CircleUserRound,
   Command as CommandIcon,
@@ -24,6 +25,7 @@ import {
   Search,
   Settings2,
   Sun,
+  TrendingUp,
 } from "lucide-react"
 import {
   Dialog,
@@ -46,9 +48,13 @@ const groups = {
   "Job search": [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/applications", label: "Applications", icon: BriefcaseBusiness },
+    { href: "/interviews", label: "Interviews", icon: CalendarClock },
+    { href: "/calendar", label: "Calendar", icon: CalendarDays },
+  ],
+  Workspace: [
     { href: "/studio", label: "Resume studio", icon: FilePenLine },
     { href: "/assistant", label: "Assistant", icon: MessagesSquare },
-    { href: "/calendar", label: "Calendar", icon: CalendarDays },
+    { href: "/insights", label: "Insights", icon: TrendingUp },
   ],
   Library: [
     { href: "/profile", label: "Profile", icon: CircleUserRound },
@@ -111,13 +117,15 @@ function Navigation({
         <span>Quick find</span>
         <kbd>Ctrl K</kbd>
       </button>
-      {Object.entries(groups).map(([group, items]) => (
-        <div key={group} className="nav-group">
-          <p>{group}</p>
-          {items.map(link)}
-        </div>
-      ))}
-      <div className="mt-auto pt-6 pb-3">{link(settings)}</div>
+      <div className="nav-scroll">
+        {Object.entries(groups).map(([group, items]) => (
+          <div key={group} className="nav-group">
+            <p>{group}</p>
+            {items.map(link)}
+          </div>
+        ))}
+      </div>
+      <div className="nav-footer">{link(settings)}</div>
     </nav>
   )
 }

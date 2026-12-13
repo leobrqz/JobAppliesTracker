@@ -41,6 +41,8 @@ export type Inputs = {
 }
 export type ScanRequest = { scanPages: number; providers: ProviderOption[] }
 export type ImportResult = { text: string; scanned?: boolean } | ScanRequest
+export type CanvasTemplate = "modern" | "classic"
+export type CanvasLayout = string[]
 
 const base = "/api/studio/"
 export function studio<T>(route: string, body?: object, signal?: AbortSignal) {
@@ -59,6 +61,10 @@ export function studio<T>(route: string, body?: object, signal?: AbortSignal) {
 
 export function scanQuery(choice?: ModelChoice) {
   return choice ? "?" + new URLSearchParams(choice).toString() : ""
+}
+
+export function canvasLayout(cv: string, template: CanvasTemplate, signal?: AbortSignal) {
+  return studio<CanvasLayout>("canvas/layout", { cv, template, format: "pdf" }, signal)
 }
 
 export function importResume(file: File, choice?: ModelChoice) {

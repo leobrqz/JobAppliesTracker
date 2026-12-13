@@ -15,6 +15,7 @@
     "types:generate": "openapi-typescript http://localhost:8000/openapi.json -o types/api.generated.ts"
   },
   "dependencies": {
+    "@ai-sdk/react": "^3.0.350",
     "@fontsource-variable/inter": "^5.3.2",
     "@preact/signals": "^2.8.2",
     "@schedule-x/calendar": "^4.3.1",
@@ -24,6 +25,8 @@
     "@schedule-x/theme-shadcn": "^4.3.1",
     "@tanstack/react-table": "^8.21.3",
     "@workspace/ui": "workspace:*",
+    "ai": "^6.0.347",
+    "diff": "^9.0.0",
     "lucide-react": "^1.90.0",
     "next": "16.5.1",
     "next-themes": "^0.4.6",
@@ -33,6 +36,7 @@
     "react-hook-form": "^7.93.0",
     "recharts": "^3.11.3",
     "sonner": "^2.0.8",
+    "streamdown": "^2.8.2",
     "temporal-polyfill": "^0.3.1"
   },
   "devDependencies": {

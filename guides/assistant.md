@@ -55,7 +55,9 @@ Review a proposed change before selecting **Apply** or **Save to profile**. **Hi
 | Chat only | Available | Excluded |
 | Chat & resumes | Available | Select before sending |
 
-**Chat** sends your question, up to eight recent exchanges, a professional profile excerpt, up to eight shared notes, dashboard metrics, up to 30 platforms, 40 job summaries and 100 resume names. It includes the text of selected resumes and the relevant draft. Attachments stay selected until removed. Search and metrics requests can make a second model call.
+**Chat** sends only your latest message, the selected provider, model and reasoning effort, attached resume IDs, chosen mentions and extracted file text. The server adds up to 32 recent turns (capped at 16,000 characters), attached resume text and the relevant draft. It retrieves up to eight non-private notes when a tool requests knowledge; profile details, job matches, search results and metrics are loaded only when relevant tools are called. A turn can use up to 24 sequential tool calls. Depending on configuration, providers include Codex, OpenAI and Anthropic; each turn uses your selected provider.
+
+Semantic memory is opt-in: note text is sent to OpenAI for embeddings only when you index that note, and search text is sent only when you enable semantic search. Vectors are cached locally. Private notes are excluded from prompts, memory search and embeddings. Write tools prepare proposals; review and explicitly approve each change before it is applied. Reads and tool calls do not approve writes.
 
 **Resume Studio** sends the draft, posting, instructions and up to eight selected notes for an AI rewrite. Scanned imports ask before sending page images.
 

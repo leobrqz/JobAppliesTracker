@@ -1,5 +1,29 @@
 import { expect, test } from "@playwright/test"
 
+function streamedResponse(turns: object[], text = "Please review") {
+  const first = turns[0] as { thread?: string; id?: number }
+  const messageId = `assistant-${first?.id ?? "message"}`
+  const events = [
+    { type: "start", messageId },
+    { type: "start-step" },
+    { type: "text-start", id: `${messageId}-text` },
+    { type: "text-delta", id: `${messageId}-text`, delta: text },
+    { type: "data-turns", data: { thread: first?.thread ?? "test-thread", turns } },
+    { type: "text-end", id: `${messageId}-text` },
+    { type: "finish-step" },
+    { type: "finish", finishReason: "stop" },
+  ]
+  return {
+    status: 200,
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "x-vercel-ai-ui-message-stream": "v1",
+      "cache-control": "no-store",
+    },
+    body: events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("") + "data: [DONE]\n\n",
+  }
+}
+
 test("knowledge import is selective and editing controls resume access", async ({
   page,
 }) => {
@@ -40,7 +64,7 @@ test("assistant previews a change before approval and remembers the model", asyn
   await page.setViewportSize({ width: 375, height: 740 })
   await page.route("**/api/assistant/threads", (route) =>
     route.fulfill({
-      json: { threads: [], providers: [{ id: "codex", model: "test" }] },
+      json: { threads: [], providers: [{ id: "codex", model: "test" }], streaming: true },
     })
   )
   await page.route("**/api/studio/models/codex", (route) =>
@@ -66,19 +90,20 @@ test("assistant previews a change before approval and remembers the model", asyn
     thread: "test",
     provider: "codex",
     model: "abc",
+    version: 1,
     proposal: { action: "skill", values: { name: "Rust", group: "Languages" } },
   }
   let applies = 0
-  await page.route("**/api/assistant/ask", (route) => {
+  await page.route("**/api/assistant/stream", (route) => {
     expect(route.request().postDataJSON()).toMatchObject({
-      question: "Add Rust",
+      messages: [{ role: "user", parts: [{ type: "text", text: "Add Rust" }] }],
       provider: "codex",
       model: "abc",
       effort: "low",
     })
-    return route.fulfill({ json: turn })
+    return route.fulfill(streamedResponse([turn]))
   })
-  await page.route("**/api/assistant/turns/5/apply", (route) => {
+  await page.route("**/api/assistant/turns/5/apply**", (route) => {
     applies++
     return route.fulfill({ json: { ...turn, state: "applied" } })
   })
@@ -123,10 +148,12 @@ test("compares selected resumes and revises a specific draft before saving", asy
         resumes,
         threads: [],
         providers: [{ id: "codex", model: "test" }],
+        streaming: true,
       },
     })
   )
   let count = 0
+  const streamRequests: Record<string, any>[] = []
   const draft = {
     question: "Rewrite this",
     answer: "Done",
@@ -142,17 +169,22 @@ test("compares selected resumes and revises a specific draft before saving", asy
       },
     },
   }
-  await page.route("**/api/assistant/ask", (r) => {
+  await page.route("**/api/assistant/stream", (r) => {
     count++
-    expect(r.request().postDataJSON().resume_ids).toEqual([12, 15])
-    if (count === 2) expect(r.request().postDataJSON().draft_id).toBe(1)
-    return r.fulfill({ json: { ...draft, id: count } })
+    const body = r.request().postDataJSON()
+    streamRequests.push(body)
+    return r.fulfill(streamedResponse([{ ...draft, id: count }], draft.answer))
   })
-  await page.route("**/api/assistant/turns/2/apply", (r) =>
-    r.fulfill({
+  let appliedDraftId: number | undefined
+  await page.route("**/api/assistant/turns/2/apply**", (r) => {
+    expect(r.request().method()).toBe("POST")
+    expect(r.request().url()).toContain("?version=1")
+    appliedDraftId = 2
+    return r.fulfill({
       json: {
         ...draft,
         id: 2,
+        version: 1,
         state: "applied",
         proposal: {
           ...draft.proposal,
@@ -160,7 +192,7 @@ test("compares selected resumes and revises a specific draft before saving", asy
         },
       },
     })
-  )
+  })
   await page.goto("/assistant?resume=12")
   await page.getByRole("button", { name: "Attach resume" }).click()
   await expect(page.getByLabel("Data.pdf")).toBeChecked()
@@ -171,14 +203,27 @@ test("compares selected resumes and revises a specific draft before saving", asy
   await input.fill("Rewrite this")
   await input.press("Enter")
   await page.getByRole("button", { name: "Request changes" }).click()
-  await expect(page.getByText("Editing New resume")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Revising New resume" })).toBeVisible()
+  await expect(input).toHaveAttribute("placeholder", "What should change?")
   await input.fill("Shorten it")
   await input.press("Enter")
+  await expect.poll(() => streamRequests.length).toBe(2)
+  expect(streamRequests[0]).toMatchObject({
+    resume_ids: [12, 15],
+    messages: [{ role: "user", parts: [{ type: "text", text: "Rewrite this" }] }],
+  })
+  expect(streamRequests[1]).toMatchObject({
+    resume_ids: [12, 15],
+    thread: "draft-thread",
+    draft_id: 1,
+    messages: [{ role: "user", parts: [{ type: "text", text: "Shorten it" }] }],
+  })
   const save = page.getByRole("button", { name: "Save to profile" })
   await expect(save).toHaveCount(2)
   await save.last().click()
+  expect(appliedDraftId).toBe(2)
   await expect(
-    page.getByRole("link", { name: "Open in studio" })
+    page.getByRole("link", { name: "Open in Studio" })
   ).toHaveAttribute("href", "/studio?resume=20")
   await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible()
   expect(

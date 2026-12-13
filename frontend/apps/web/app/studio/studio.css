@@ -127,6 +127,279 @@
 .studio .match strong {
   color: var(--primary);
 }
+.canvas-editor {
+  padding-bottom: 24px;
+}
+.canvas-toolbar,
+.canvas-toolbar-group,
+.canvas-template,
+.canvas-format {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.canvas-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  padding: 10px 0;
+  margin: -10px 0 12px;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+.canvas-toolbar-group {
+  flex-wrap: wrap;
+}
+.canvas-template,
+.canvas-format {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 550;
+}
+.canvas-toolbar :is(select) {
+  min-height: 34px;
+  border: 1px solid var(--input);
+  border-radius: 7px;
+  padding: 5px 9px;
+  background: var(--card);
+  color: var(--foreground);
+}
+.canvas-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 350px);
+  align-items: start;
+}
+.canvas-document,
+.canvas-sidebar {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.studio .canvas-paper-shell,
+.studio .canvas-pagination,
+.studio .canvas-memory {
+  gap: 16px;
+  padding: clamp(16px, 2.2vw, 26px);
+}
+.canvas-document-heading,
+.canvas-section-heading,
+.canvas-proposal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.canvas-document-heading {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.canvas-document-heading h2 {
+  font-size: 1.2rem;
+}
+.canvas-eyebrow {
+  margin: 0 0 3px;
+  color: var(--primary) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.67rem !important;
+  font-weight: 650;
+}
+.canvas-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+.canvas-tabs button {
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 0.76rem;
+  color: var(--muted-foreground);
+}
+.canvas-tabs button[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: 0 1px 2px #0001;
+}
+.canvas-sections {
+  display: grid;
+  gap: 16px;
+}
+.studio .canvas-section {
+  padding: 16px;
+  gap: 11px;
+  box-shadow: none;
+}
+.canvas-section-heading h3 {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.canvas-section-heading [data-slot="button"] {
+  flex: none;
+}
+.studio .canvas-section-input {
+  min-height: 130px;
+  width: 100%;
+  resize: vertical;
+  padding: 11px 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 0.89rem;
+}
+.studio .canvas-section-input.classic {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.98rem;
+}
+.canvas-selection-note,
+.canvas-origin-label,
+.canvas-save-status {
+  margin: 0;
+  font-size: 0.72rem !important;
+}
+.canvas-provenance {
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+.canvas-provenance summary,
+.canvas-proposal details summary {
+  cursor: pointer;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.canvas-provenance ol,
+.canvas-pagination ol {
+  display: grid;
+  gap: 7px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.canvas-provenance li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px dotted var(--border);
+  font-size: 0.73rem;
+}
+.canvas-provenance li span {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.canvas-provenance li small,
+.canvas-memory article small {
+  color: var(--muted-foreground);
+  font-size: 0.68rem;
+}
+.canvas-proposal {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--primary) 4%, var(--card));
+}
+.canvas-proposal-summary {
+  display: grid;
+  gap: 8px;
+  font-size: 0.79rem;
+}
+.canvas-proposal-summary p {
+  margin-top: 4px;
+}
+.canvas-evidence-question {
+  padding: 9px 10px;
+  border-left: 2px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+.canvas-proposal-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.canvas-diff {
+  display: grid;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.canvas-diff > div {
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 0.78rem;
+}
+.canvas-diff del,
+.canvas-diff ins {
+  display: block;
+  padding: 5px 7px;
+  border-radius: 4px;
+  text-decoration: none;
+}
+.canvas-diff del {
+  color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 9%, transparent);
+}
+.canvas-diff ins {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+}
+.canvas-pagination .canvas-section-heading span {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.canvas-pagination li {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border-left: 3px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+  border-radius: 3px 7px 7px 3px;
+  font-size: 0.76rem;
+}
+.canvas-pagination li span {
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.canvas-letter-editor {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+}
+.canvas-sidebar > section {
+  position: static;
+}
+.canvas-memory article {
+  display: grid;
+  gap: 7px;
+  padding-top: 11px;
+  border-top: 1px solid var(--border);
+}
+.canvas-memory article p {
+  margin: 4px 0 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.canvas-origin-label {
+  overflow-wrap: anywhere;
+}
+.canvas-pdf-preview {
+  width: 100%;
+  height: min(76dvh, 920px);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: white;
+}
 .doc-tabs {
   display: flex;
   gap: 2px;
@@ -296,6 +569,12 @@
   .studio .document {
     grid-row: 2;
   }
+  .canvas-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .canvas-sidebar {
+    grid-row: 2;
+  }
 }
 @container (max-width:430px) {
   .studio-row {
@@ -317,6 +596,35 @@
   }
   .studio .document {
     padding: 11px;
+  }
+  .canvas-toolbar {
+    position: static;
+    margin-top: 0;
+  }
+  .canvas-toolbar-group {
+    width: 100%;
+  }
+  .canvas-toolbar-group > * {
+    flex: 1;
+  }
+  .canvas-template,
+  .canvas-format {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .canvas-template select,
+  .canvas-format select {
+    flex: 1;
+  }
+  .canvas-section-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .studio .canvas-section {
+    padding: 12px;
+  }
+  .canvas-provenance li {
+    grid-template-columns: minmax(0, 1fr);
   }
   .doc-tabs button {
     padding: 6px;
