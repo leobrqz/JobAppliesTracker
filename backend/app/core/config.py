@@ -1,11 +1,34 @@
+import os
+import sys
 from pathlib import Path
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-BACKEND_DIR = Path(__file__).resolve().parents[2]
-DEFAULT_DATABASE_FILE = BACKEND_DIR / "jobappliestracker.db"
+FROZEN = bool(getattr(sys, "frozen", False))
+# In a PyInstaller bundle, resources live in the extraction directory.
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+BACKEND_DIR = BUNDLE_DIR if FROZEN else Path(__file__).resolve().parents[2]
+
+
+def bundled_data_dir() -> Path | None:
+    """Return the portable profile directory when running as the desktop app.
+
+    The launcher sets ``JOBAPPLIES_DATA_DIR`` to ``<install>/data``. Keeping the
+    database, storage and ``.env`` there lets updates replace the application
+    files without touching user data, configuration or secrets.
+    """
+    raw = os.environ.get("JOBAPPLIES_DATA_DIR", "").strip()
+    if not raw:
+        return None
+    return Path(raw).expanduser().resolve()
+
+
+DATA_DIR = bundled_data_dir()
+DEFAULT_DATABASE_FILE = (DATA_DIR / "jobappliestracker.db") if DATA_DIR else BACKEND_DIR / "jobappliestracker.db"
 DEFAULT_DATABASE_URL = f"sqlite:///{DEFAULT_DATABASE_FILE.as_posix()}"
+DEFAULT_STORAGE_DIR = str(DATA_DIR / "storage") if DATA_DIR else "./storage"
+ENV_FILE = (DATA_DIR / ".env") if DATA_DIR else (BACKEND_DIR / ".env")
 SUPPORTED_SCHEME = "sqlite:///"
 
 
@@ -37,7 +60,7 @@ def normalize_database_url(url: str) -> str:
 
 class Settings(BaseSettings):
     DATABASE_URL: str = DEFAULT_DATABASE_URL
-    STORAGE_DIR: str = "./storage"
+    STORAGE_DIR: str = DEFAULT_STORAGE_DIR
     OPENAI_API_KEY: SecretStr = SecretStr("")
     ANTHROPIC_API_KEY: SecretStr = SecretStr("")
     OPENAI_MODEL: str = "gpt-5.4-mini"
@@ -51,7 +74,7 @@ class Settings(BaseSettings):
     TRUSTED_HOSTS: str = ""
 
     model_config = SettingsConfigDict(
-        env_file=str(BACKEND_DIR / ".env"),
+        env_file=str(ENV_FILE),
         env_file_encoding="utf-8",
         extra="ignore",
     )

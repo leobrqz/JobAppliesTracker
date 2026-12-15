@@ -1,4 +1,5 @@
 import { apiRequest } from "./api-client"
+import { getApiBase } from "./api-base"
 
 export type Provider = "codex" | "openai" | "anthropic"
 export type ProviderOption = { id: Provider; model: string }
@@ -83,7 +84,7 @@ export async function exportResume(
   filename: string
 ) {
   const response = await fetch(
-    (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000") +
+    getApiBase() +
       base +
       "export",
     {

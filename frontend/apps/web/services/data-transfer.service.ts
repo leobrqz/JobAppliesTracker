@@ -1,6 +1,7 @@
 import { apiRequest, type ApiResult } from "./api-client"
+import { getApiBase } from "./api-base"
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+const BASE_URL = getApiBase()
 
 export function applicationsCsvUrl(archived = false): string {
   return `${BASE_URL}/api/data/export.csv${archived ? "?archived=true" : ""}`

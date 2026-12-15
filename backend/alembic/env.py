@@ -1,8 +1,11 @@
+import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env", encoding="utf-8", override=True)
+_data_dir = os.environ.get("JOBAPPLIES_DATA_DIR", "").strip()
+_env_file = Path(_data_dir) / ".env" if _data_dir else Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(_env_file, encoding="utf-8", override=True)
 
 from logging.config import fileConfig
 

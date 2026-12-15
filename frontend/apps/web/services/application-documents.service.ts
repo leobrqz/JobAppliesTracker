@@ -1,7 +1,8 @@
 import { apiRequest, type ApiResult } from "./api-client"
+import { getApiBase } from "./api-base"
 import type { ApplicationDocumentResponse, DocumentType } from "@/types"
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+const BASE_URL = getApiBase()
 
 export function getApplicationDocuments(
   applicationId: number,

@@ -1,4 +1,5 @@
 import { apiRequest, type ApiResult } from "./api-client"
+import { getApiBase } from "./api-base"
 import type {
   CertificationEntryCreate,
   CertificationEntryResponse,
@@ -6,7 +7,7 @@ import type {
   CertificationReorderItem,
 } from "@/types"
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+const BASE_URL = getApiBase()
 
 export function getProfileCertifications(): Promise<ApiResult<CertificationEntryResponse[]>> {
   return apiRequest<CertificationEntryResponse[]>("/api/profile-certifications/")

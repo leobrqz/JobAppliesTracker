@@ -1,4 +1,6 @@
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+import { getApiBase } from "./api-base"
+
+const BASE_URL = getApiBase()
 
 export type ApiResult<T> = { data: T; error: null } | { data: null; error: string }
 

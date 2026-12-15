@@ -36,6 +36,7 @@ from app.routes.profile_skill import router as profile_skill_router
 from app.routes.resume import router as resume_router
 from app.routes.resume_studio import router as studio_router
 from app.routes.stage import router as stage_router
+from app.routes.update import router as update_router
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -45,6 +46,10 @@ async def lifespan(_app):
 
     recover_pending_restore()
     reconcile_pending_resume_deletions()
+    # Portable builds check GitHub in the background; startup never waits on it.
+    from app.services.updater import updater_manager
+
+    updater_manager.start_background()
     yield
 
 
@@ -109,3 +114,4 @@ app.include_router(interviews_router)
 app.include_router(memory_router)
 app.include_router(meta_router)
 app.include_router(stage_router)
+app.include_router(update_router)

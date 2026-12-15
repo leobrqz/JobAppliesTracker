@@ -106,7 +106,9 @@ export type Results = {
  files?: {name:string}[]
 }
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "")
+import { getApiBase } from "./api-base"
+
+const API_BASE = getApiBase()
 export const streamUrl = API_BASE + "/api/assistant/stream"
 
 export function extractFile(file:File, choice?: ModelChoice){

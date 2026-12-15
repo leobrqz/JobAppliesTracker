@@ -1,7 +1,8 @@
 import { apiRequest, type ApiResult } from "./api-client"
+import { getApiBase } from "./api-base"
 import type { CourseEntryCreate, CourseEntryResponse, CourseEntryUpdate, CourseReorderItem } from "@/types"
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+const BASE_URL = getApiBase()
 
 export function getProfileCourses(): Promise<ApiResult<CourseEntryResponse[]>> {
   return apiRequest<CourseEntryResponse[]>("/api/profile-courses/")

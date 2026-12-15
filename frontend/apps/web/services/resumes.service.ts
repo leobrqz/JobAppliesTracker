@@ -1,7 +1,8 @@
 import { apiRequest, type ApiResult } from "./api-client"
+import { getApiBase } from "./api-base"
 import type { ResumeResponse, ResumeUpdate } from "@/types"
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+const BASE_URL = getApiBase()
 
 export function getResumes(archived = false): Promise<ApiResult<ResumeResponse[]>> {
   return apiRequest<ResumeResponse[]>(`/api/resumes/?archived=${archived}`)

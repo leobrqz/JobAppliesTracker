@@ -36,7 +36,7 @@ _parse_date = parse_date
 _parse_datetime = parse_datetime
 _optional_text = optional_text
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 
 
 def _normalize_db_argument(value: str) -> str:

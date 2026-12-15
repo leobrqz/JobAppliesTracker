@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import { useEffect, useState } from "react"
 import {
@@ -33,6 +33,7 @@ import {
 import { Input } from "@workspace/ui/components/input"
 import { Label } from "@workspace/ui/components/label"
 import { apiRequest } from "@/services/api-client"
+import { getApiBase } from "@/services/api-base"
 
 type Persistence = "system" | "session"
 
@@ -45,8 +46,6 @@ interface PairingToken extends PairingStatus {
   token: string
 }
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-
 export function ExtensionCard() {
   const [status, setStatus] = useState<PairingStatus | null>(null)
   const [token, setToken] = useState<string | null>(null)
@@ -54,6 +53,9 @@ export function ExtensionCard() {
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [apiUrl, setApiUrl] = useState(() =>
+    (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "")
+  )
 
   async function loadStatus() {
     setLoading(true)
@@ -68,6 +70,8 @@ export function ExtensionCard() {
   }
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- runtime config is only available in the browser
+    setApiUrl(getApiBase())
     void loadStatus()
   }, [])
 
@@ -264,7 +268,7 @@ export function ExtensionCard() {
             <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
               <li>Open the extension popup and select Settings.</li>
               <li>
-                Set the API URL to <code className="break-all">{API_URL}</code>.
+                Set the API URL to <code className="break-all">{apiUrl}</code>.
               </li>
               <li>Paste the token and save.</li>
             </ol>
