@@ -118,9 +118,9 @@ def copy_tree_materialized(source: Path, destination: Path) -> None:
 
 
 def build_frontend(package: Path) -> None:
-    log("Building Next.js standalone frontend")
+    log("Building static Next.js export served by FastAPI")
     env = {
-        "NEXT_STANDALONE": "1",
+        "NEXT_STATIC_EXPORT": "1",
         "NEXT_TELEMETRY_DISABLED": "1",
         "NEXT_PUBLIC_API_URL": "http://127.0.0.1:43822",
     }
@@ -128,41 +128,66 @@ def build_frontend(package: Path) -> None:
     if not pnpm:
         raise SystemExit("pnpm was not found on PATH")
     run(["cmd", "/c", "pnpm", "--filter", "web", "build"], cwd=FRONTEND, env=env, timeout=1200)
-    standalone = WEB / ".next" / "standalone"
-    server = standalone / "apps" / "web" / "server.js"
-    if not server.is_file():
-        raise SystemExit(f"Next standalone server not found at {server}")
-    node_exe = shutil.which("node")
-    if not node_exe:
-        raise SystemExit("node.exe was not found on PATH")
-    node_path = Path(node_exe).resolve()
+    export_dir = WEB / "out"
+    if not (export_dir / "dashboard.html").is_file() or not (export_dir / "_next" / "static").is_dir():
+        raise SystemExit(f"Next static export not found at {export_dir}")
 
     frontend_target = package / "app" / "frontend"
     clean_dir(frontend_target)
-    copy_tree_materialized(standalone, frontend_target)
+    copy_tree_materialized(export_dir, frontend_target)
 
-    static_source = WEB / ".next" / "static"
-    static_target = frontend_target / "apps" / "web" / ".next" / "static"
-    copy_tree_materialized(static_source, static_target)
+    # Small route -> route-specific JS chunk map embedded in /runtime-config by
+    # the backend. Used only for one-shot idle/intent prefetch in the UI.
+    route_manifests: dict[str, set[str]] = {}
+    for txt_file in sorted(export_dir.glob("*.txt")):
+        route = "/" + txt_file.stem
+        if txt_file.stem.startswith("_") or txt_file.stem == "index":
+            continue
+        route_manifests[route] = set(re.findall(r"/_next/static/chunks/[A-Za-z0-9_.-]+\.js", txt_file.read_text(encoding="utf-8")))
+    html_scripts: list[set[str]] = []
+    for html_file in sorted(export_dir.glob("*.html")):
+        if html_file.stem.startswith("_") or html_file.stem == "index":
+            continue
+        html_scripts.append(set(re.findall(r"/_next/static/chunks/[A-Za-z0-9_.-]+\.js", html_file.read_text(encoding="utf-8"))))
+    base_scripts = set.intersection(*html_scripts) if html_scripts else set()
+    route_chunks = {
+        route: sorted(chunk for chunk in chunks - base_scripts if (export_dir / chunk.lstrip("/")).is_file())
+        for route, chunks in route_manifests.items()
+    }
+    route_chunks = {route: chunks for route, chunks in route_chunks.items() if chunks}
+    (frontend_target / "route-chunks.json").write_text(json.dumps(route_chunks, separators=(",", ":")) + "\n", encoding="utf-8")
+    log("Route chunk preload map: " + json.dumps({k: len(v) for k, v in route_chunks.items()}))
 
-    public_source = WEB / "public"
-    if public_source.is_dir():
-        copy_tree_materialized(public_source, frontend_target / "apps" / "web" / "public")
-
-    shutil.copy2(node_path, frontend_target / "node.exe")
-    node_license_candidates = [node_path.parent / "LICENSE", node_path.parent.parent / "LICENSE"]
-    for candidate in node_license_candidates:
-        if candidate.is_file():
-            shutil.copy2(candidate, frontend_target / "NODE_LICENSE.txt")
-            break
-
-    # Small stable entry point expected by the launcher and update validator.
-    (frontend_target / "server.js").write_text('import "./apps/web/server.js";\n', encoding="utf-8")
-    (frontend_target / "package.json").write_text(
-        json.dumps({"name": "jobtracker-portable-frontend", "private": True, "type": "module"}, indent=2) + "\n",
+    # Compatibility markers required only by the immutable v0.3.0 updater and
+    # launcher when validating a payload. New versions never execute node.exe
+    # and serve the interface directly from the backend process.
+    if not CSC.is_file():
+        raise SystemExit(f".NET Framework compiler not found: {CSC}")
+    stub_work = BUILD / "frontend-compat"
+    clean_dir(stub_work)
+    stub_exe = stub_work / "node.exe"
+    result = subprocess.run(
+        [
+            str(CSC), "-nologo", "-target:exe", "-optimize+",
+            f"-out:{stub_exe}",
+            str(PACKAGING / "launcher" / "FrontendCompatStub.cs"),
+        ],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0 or not stub_exe.is_file():
+        raise SystemExit("Frontend compatibility marker compilation failed:\n" + result.stdout + result.stderr)
+    data = stub_exe.read_bytes()
+    if len(data) < 10_240:
+        data += b"\0" * (10_240 - len(data))
+    (frontend_target / "node.exe").write_bytes(data)
+    (frontend_target / "server.js").write_text(
+        "// Compatibility marker for v0.3.0 layout validation. The interface is served by FastAPI.\n",
         encoding="utf-8",
     )
-    log("Frontend packaged")
+    build_id = frontend_target / "apps" / "web" / ".next" / "BUILD_ID"
+    build_id.parent.mkdir(parents=True, exist_ok=True)
+    build_id.write_text("static-export\n", encoding="utf-8")
+    log("Frontend packaged (static export, no Node runtime)")
 
 
 def build_backend(package: Path) -> None:
@@ -179,13 +204,25 @@ def build_backend(package: Path) -> None:
     sep = os.pathsep
     metadata_args: list[str] = []
     site_packages = BACKEND / ".venv" / "Lib" / "site-packages"
+    skip_metadata = {
+        "numpy", "psycopg2-binary", "tiktoken", "onnxruntime", "opencv-python",
+        "rapidocr-onnxruntime", "shapely", "pyclipper", "pytest", "pydantic-evals",
+        "pyinstaller", "pyinstaller-hooks-contrib", "mcp", "mcp-types", "setuptools",
+        "pefile", "altgraph", "pywin32", "pywin32-ctypes", "iniconfig", "pluggy",
+        "packaging", "colorama", "tqdm", "protobuf", "flatbuffers", "requests", "urllib3",
+        "sse-starlette", "opentelemetry-api",
+        "logfire-api", "markdown-it-py", "mdurl", "griffelib", "httpx2", "httpcore2",
+        "flatbuffers", "protobuf",
+    }
     for dist_info in sorted(site_packages.glob("*.dist-info")):
         metadata_file = dist_info / "METADATA"
         if not metadata_file.is_file():
             continue
         for line in metadata_file.read_text(encoding="utf-8", errors="replace").splitlines()[:20]:
             if line.startswith("Name:"):
-                metadata_args += ["--copy-metadata", line.split(":", 1)[1].strip()]
+                name = line.split(":", 1)[1].strip()
+                if name.lower() not in skip_metadata:
+                    metadata_args += ["--copy-metadata", name]
                 break
     command = [
         str(python),
@@ -204,8 +241,22 @@ def build_backend(package: Path) -> None:
         str(spec),
         "--paths",
         str(BACKEND),
-        "--collect-submodules",
-        "app",
+        "--hidden-import",
+        "app.services.resume_files",
+        "--hidden-import",
+        "app.services.resume_library",
+        "--hidden-import",
+        "app.services.resume_ai",
+        "--hidden-import",
+        "app.ai.streaming.chat",
+        "--hidden-import",
+        "app.ai.providers.registry",
+        "--hidden-import",
+        "app.ai.agents.career",
+        "--hidden-import",
+        "app.ai.memory.embeddings",
+        "--hidden-import",
+        "app.services.updater",
         "--collect-submodules",
         "pydantic_ai",
         "--collect-submodules",
@@ -213,11 +264,13 @@ def build_backend(package: Path) -> None:
         "--collect-all",
         "pypdfium2",
         "--collect-all",
-        "reportlab",
-        "--collect-all",
         "docx",
         "--collect-all",
         "keyring",
+        "--add-data",
+        f"{site_packages / 'reportlab' / 'fonts' / 'Vera.ttf'}{sep}reportlab/fonts",
+        "--add-data",
+        f"{site_packages / 'reportlab' / 'fonts' / 'VeraBd.ttf'}{sep}reportlab/fonts",
         "--hidden-import",
         "uvicorn.logging",
         "--hidden-import",
@@ -238,6 +291,70 @@ def build_backend(package: Path) -> None:
         "_pytest",
         "--exclude-module",
         "pydantic_evals",
+        "--exclude-module",
+        "app.cli",
+        "--exclude-module",
+        "app.cli_actions",
+        "--exclude-module",
+        "app.cli_assistant",
+        "--exclude-module",
+        "app.cli_capture",
+        "--exclude-module",
+        "app.cli_career",
+        "--exclude-module",
+        "app.cli_resources",
+        "--exclude-module",
+        "app.cli_support",
+        "--exclude-module",
+        "app.mcp_server",
+        "--exclude-module",
+        "app.mcp_actions",
+        "--exclude-module",
+        "app.mcp_capture",
+        "--exclude-module",
+        "app.mcp_career",
+        "--exclude-module",
+        "app.mcp_data",
+        "--exclude-module",
+        "mcp",
+        "--exclude-module",
+        "numpy",
+        "--exclude-module",
+        "psycopg2",
+        "--exclude-module",
+        "tiktoken",
+        "--exclude-module",
+        "onnxruntime",
+        "--exclude-module",
+        "cv2",
+        "--exclude-module",
+        "rapidocr_onnxruntime",
+        "--exclude-module",
+        "shapely",
+        "--exclude-module",
+        "pyclipper",
+        "--exclude-module",
+        "PIL.AvifImagePlugin",
+        "--exclude-module",
+        "PIL._avif",
+        "--exclude-module",
+        "PIL.ImageFont",
+        "--exclude-module",
+        "PIL._imagingft",
+        "--exclude-module",
+        "PIL._imagingtk",
+        "--exclude-module",
+        "PIL.ImageTk",
+        "--exclude-module",
+        "PIL.WebPImagePlugin",
+        "--exclude-module",
+        "PIL._webp",
+        "--exclude-module",
+        "PIL.ImageCms",
+        "--exclude-module",
+        "PIL._imagingcms",
+        "--exclude-module",
+        "reportlab.graphics",
         *metadata_args,
         str(BACKEND / "app" / "desktop_entry.py"),
     ]
@@ -248,6 +365,12 @@ def build_backend(package: Path) -> None:
     backend_target = package / "app" / "backend"
     clean_dir(backend_target)
     copy_tree_materialized(output, backend_target)
+    # importlib.metadata only needs METADATA (version) and entry_points.txt
+    # (keyring backend discovery); other dist-info files are pure bloat.
+    for dist_info in (backend_target / "_internal").glob("*.dist-info"):
+        for child in dist_info.iterdir():
+            if child.is_file() and child.name not in {"METADATA", "entry_points.txt"}:
+                child.unlink()
     log("Backend packaged")
 
 
@@ -346,9 +469,17 @@ def audit_package(package: Path) -> None:
         package / "app" / "version.json",
         package / "app" / "config.example.env",
         package / "app" / "backend" / "jat-backend.exe",
+        package / "app" / "frontend" / "dashboard.html",
+        package / "app" / "frontend" / "applications.html",
+        package / "app" / "frontend" / "404.html",
+        package / "app" / "frontend" / "route-chunks.json",
+    ]:
+        if not required.is_file():
+            problems.append(f"missing required file: {required.relative_to(package)}")
+    if not (package / "app" / "frontend" / "_next" / "static").is_dir():
+        problems.append("missing static interface assets under app/frontend/_next/static")
+    for required in [
         package / "app" / "frontend" / "node.exe",
-        package / "app" / "frontend" / "server.js",
-        package / "app" / "frontend" / "apps" / "web" / ".next" / "BUILD_ID",
     ]:
         if not required.is_file():
             problems.append(f"missing required file: {required.relative_to(package)}")
@@ -365,7 +496,7 @@ def create_zip(package: Path, destination: Path) -> tuple[int, str]:
     if temporary.exists():
         temporary.unlink()
     files = sorted(path for path in package.rglob("*") if path.is_file())
-    with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as archive:
+    with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=9, allowZip64=True) as archive:
         for path in files:
             relative = path.relative_to(package.parent).as_posix()
             archive.write(path, relative)

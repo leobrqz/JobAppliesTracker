@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-DEFAULT_VERSION = "0.3.0"
+DEFAULT_VERSION = "0.3.1"
 
 
 def _normalize(value: str) -> str:

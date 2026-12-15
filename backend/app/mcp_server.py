@@ -24,7 +24,7 @@ from pydantic import Field
 
 mcp = MCPServer(
     "jobappliestracker",
-    version="0.3.0",
+    version="0.3.1",
     instructions=(
         "Track job applications stored in a local SQLite database. "
         "Search and read with search_applications/get_application, change data with "

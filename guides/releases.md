@@ -43,7 +43,7 @@ From the repository root with a clean `main` branch:
 backend\.venv\Scripts\python.exe packaging\build_portable.py
 ```
 
-The script builds the Next.js standalone frontend, the PyInstaller backend
+The script builds the static Next.js export (served by FastAPI, no Node runtime in the package), the PyInstaller backend
 bundle, compiles `packaging/launcher/JobTracker.cs` with the app icon/version
 resources, copies the portable README/config template/license notices,
 audits the package for personal data/databases/keys/development files, creates

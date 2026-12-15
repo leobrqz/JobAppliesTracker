@@ -21,8 +21,8 @@ Download **JobTracker-Windows-x64.zip** (version `vX.Y.Z`) from
 [Releases](https://github.com/leobrqz/JobAppliesTracker/releases/latest),
 extract it to any writable folder with a space-safe path, and double-click
 **JobTracker.exe**. No installation, terminal, Python, Node.js or developer
-tools are required: the frontend and backend are bundled and run locally on
-loopback only. The launcher shows a startup screen, opens the app in your
+tools are required: a single bundled local service serves the compiled static
+interface and the API on loopback only. The launcher shows a startup screen, opens the app in your
 browser, stays in the Windows notification area (system tray), and provides
 **Open JobTracker**, **Open data folder**, **Check for updates** and **Stop and
 exit**.

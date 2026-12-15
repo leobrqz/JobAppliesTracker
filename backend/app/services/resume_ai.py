@@ -7,8 +7,6 @@ from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import HTTPException
-import httpx
-import pydantic_ai
 from pydantic import ConfigDict, Field, StrictStr, create_model
 
 from app.ai.providers.registry import open_model
@@ -16,7 +14,6 @@ from app.ai.providers.registry import open_model
 from app.core.config import settings
 from app.services import resume_codex
 
-pydantic_ai.BANNER_ENABLED = False
 
 Provider = Literal["codex", "openai", "anthropic"]
 NAMES = {"openai": "OpenAI", "anthropic": "Anthropic"}
@@ -101,8 +98,11 @@ def generate(provider: Provider, system: str, prompt: str, fields: list[str],
             "ResumeAIResult", __config__=ConfigDict(extra="forbid"),
             **{field: (StrictStr, Field(max_length=120_000)) for field in fields},
         )
+        import pydantic_ai
         from pydantic_ai import Agent
         from pydantic_ai.messages import BinaryContent
+
+        pydantic_ai.BANNER_ENABLED = False
 
         content = []
         for image in images:
@@ -133,6 +133,8 @@ def generate(provider: Provider, system: str, prompt: str, fields: list[str],
 
 def _provider_failure(error, name: str) -> HTTPException:
     """Translate provider failures without returning request or credential data."""
+    import httpx
+
     status = getattr(error, "status_code", None)
     error_name = type(error).__name__.lower()
     if isinstance(error, (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException)) or "timeout" in error_name:

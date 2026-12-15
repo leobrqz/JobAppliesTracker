@@ -21,6 +21,7 @@ Public entry points
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
+from functools import lru_cache
 import os
 import re
 from typing import Optional
@@ -114,16 +115,38 @@ def _required_years(text: str) -> Optional[int]:
     return max(numbers) if numbers else None
 
 
-def _extract_techs(text: str) -> list[str]:
-    """Return the ordered, de-duplicated *known* concepts mentioned in a text."""
-    if not text:
-        return []
+@lru_cache(maxsize=4096)
+def _tech_concepts(text: str) -> tuple[str, ...]:
     result: list[str] = []
     for term in extract(text):
         key = concept(term.label)
         if key in _KNOWN_CONCEPTS and key not in result:
             result.append(key)
+    return tuple(result)
+
+
+def _extract_techs(text: str, terms=None) -> list[str]:
+    """Return the ordered, de-duplicated *known* concepts mentioned in a text."""
+    if not text:
+        return []
+    if terms is None:
+        return list(_tech_concepts(text))
+    result: list[str] = []
+    for term in terms:
+        key = concept(term.label)
+        if key in _KNOWN_CONCEPTS and key not in result:
+            result.append(key)
     return result
+
+
+def _techs_with_cache(text: str, cache: dict) -> list[str]:
+    if not text:
+        return []
+    cached = cache.get(text)
+    if cached is None:
+        cached = _extract_techs(text)
+        cache[text] = cached
+    return cached
 
 
 def _interview_rank(stages) -> int:
@@ -151,7 +174,7 @@ def _pipeline_query(db: Session):
     )
 
 
-def _compute_application_stats(db: Session, apps: list[Application], stages) -> list[dict]:
+def _compute_application_stats(db: Session, apps: list[Application], stages, tech_cache: dict | None = None) -> list[dict]:
     """Attach responded/interviewed flags, timings and technologies to each app."""
     rank_map = {fold(stage.name): index for index, stage in enumerate(stages)}
     interview_rank = _interview_rank(stages)
@@ -195,6 +218,7 @@ def _compute_application_stats(db: Session, apps: list[Application], stages) -> 
                 transitions.append((first_stage, days))
 
         description = (app.job_description or "") + " " + (app.job_title or "")
+        techs = _techs_with_cache(description, tech_cache) if tech_cache is not None else _extract_techs(description)
         stats.append(
             {
                 "app": app,
@@ -204,7 +228,7 @@ def _compute_application_stats(db: Session, apps: list[Application], stages) -> 
                 "rejected": app.status == "rejected",
                 "first_response_days": first_response_days,
                 "transitions": transitions,
-                "techs": _extract_techs(description),
+                "techs": techs,
             }
         )
     return stats
@@ -244,7 +268,7 @@ def _grouped_stats(stats: list[dict], key_fn) -> list[dict]:
     return result
 
 
-def _filter_options(db: Session, stages) -> dict:
+def _filter_options(db: Session, stages, tech_cache: dict | None = None) -> dict:
     """The full (unfiltered) universe of values the UI can filter by."""
     pipeline = _pipeline_query(db)
 
@@ -287,22 +311,25 @@ def _filter_options(db: Session, stages) -> dict:
     platforms.sort(key=lambda item: -item["applications"])
 
     seniority_groups: dict = defaultdict(lambda: {"label": None, "count": 0})
-    for app in pipeline.all():
-        label = _seniority_label(app.seniority)
+    tech_counts: dict = defaultdict(int)
+    rows = pipeline.with_entities(
+        Application.seniority, Application.job_description, Application.job_title
+    ).all()
+    for seniority, job_description, job_title in rows:
+        label = _seniority_label(seniority)
         key = fold(label)
         if seniority_groups[key]["label"] is None:
             seniority_groups[key]["label"] = label
         seniority_groups[key]["count"] += 1
+        description = (job_description or "") + " " + (job_title or "")
+        techs = _techs_with_cache(description, tech_cache) if tech_cache is not None else _extract_techs(description)
+        for tech in techs:
+            tech_counts[tech] += 1
     seniorities = [
         {"seniority": group["label"], "applications": group["count"]}
         for group in seniority_groups.values()
     ]
     seniorities.sort(key=lambda item: (-item["applications"], item["seniority"]))
-
-    tech_counts: dict = defaultdict(int)
-    for app in pipeline.all():
-        for tech in _extract_techs((app.job_description or "") + " " + (app.job_title or "")):
-            tech_counts[tech] += 1
     technologies = [
         {"technology": tech, "applications": count}
         for tech, count in sorted(tech_counts.items(), key=lambda item: -item[1])[:80]
@@ -348,7 +375,8 @@ def overview(
         query = query.filter(Application.status == status)
 
     apps = query.order_by(Application.applied_at.desc()).all()
-    stats = _compute_application_stats(db, apps, stages)
+    tech_cache: dict = {}
+    stats = _compute_application_stats(db, apps, stages, tech_cache)
 
     if technology is not None:
         wanted = technology.lower()
@@ -482,7 +510,7 @@ def overview(
         "by_technology": by_technology,
         "stage_duration": stage_duration,
         "skills_demand": skills_demand,
-        "filters": _filter_options(db, stages),
+        "filters": _filter_options(db, stages, tech_cache),
         "definitions": {
             "response": "The company replied: the application moved past its first stage or reached a final status.",
             "interview": "The application reached an interview, assessment or offer stage, or was offered.",
@@ -581,15 +609,17 @@ def _extract_preferences(fields: dict) -> dict:
     return preferences
 
 
-def _load_cv_text(db: Session, resume_id: Optional[int]) -> tuple[str, Optional[str], bool]:
+def _load_cv_text(db: Session, resume_id: Optional[int], fallback_text: Optional[str] = None) -> tuple[str, Optional[str], bool]:
     """Return (text, resume_name, missing) using the profile as a fallback.
 
     ``missing`` is True when no resume could be read and the profile text was
     used instead, so the report can be honest about what it scored.
     """
-    profile_fallback = profile_text(db, "en")
+    def profile_fallback() -> str:
+        return fallback_text if fallback_text is not None else profile_text(db, "en")
+
     if resume_id is None:
-        return profile_fallback, None, True
+        return profile_fallback(), None, True
 
     resume = db.query(Resume).filter(Resume.id == resume_id).first()
     if resume is None:
@@ -602,17 +632,17 @@ def _load_cv_text(db: Session, resume_id: Optional[int]) -> tuple[str, Optional[
 
         path = get_file_path(resume.file_path)
         if not os.path.exists(path):
-            return profile_fallback, resume.name, True
+            return profile_fallback(), resume.name, True
         with open(path, "rb") as file:
             data = file.read(MAX_FILE + 1)
         text = read_resume(data).get("text")
         if not text:
-            return profile_fallback, resume.name, True
+            return profile_fallback(), resume.name, True
         return text, resume.name, False
     except HTTPException:
         raise
     except Exception:
-        return profile_fallback, resume.name, True
+        return profile_fallback(), resume.name, True
 
 
 # --- Dimension scoring -----------------------------------------------------
@@ -632,9 +662,9 @@ def _dimension(key: str, label: str, weight: int, score: Optional[int], summary:
     }
 
 
-def _technical_dimension(job: Application, profile: dict, cv_text: str, full: bool) -> dict:
+def _technical_dimension(job: Application, profile: dict, cv_text: str, full: bool, cached_terms=None) -> dict:
     description = (job.job_description or "") + " " + (job.job_title or "")
-    terms = extract(description)
+    terms = list(cached_terms) if cached_terms is not None else extract(description)
     if not terms:
         return _dimension(
             "technical", "Technical compatibility", 30, None,
@@ -824,16 +854,16 @@ def _salary_matches(candidate: str, job_salary: Decimal) -> bool:
     return candidate_number <= job_number * 1.15
 
 
-def _coverage_dimension(job: Application, cv_text: str, full: bool) -> dict:
+def _coverage_dimension(job: Application, cv_text: str, full: bool, cached_terms=None) -> dict:
     description = (job.job_description or "") + " " + (job.job_title or "")
-    terms = extract(description)
+    terms = list(cached_terms) if cached_terms is not None else extract(description)
     if not terms:
         return _dimension(
             "coverage", "CV coverage", 25, None,
             "No job description to measure coverage against.",
             missing=["Add a job description."],
         )
-    report = analyze(terms, cv_text)
+    report = analyze(terms, cv_text, detailed=full)
     score = int(report["coverage"])
     uncovered = [item["label"] for item in report["terms"] if not item["proof"]][:8]
     summary = f"Your CV mentions {report['coverage']}% of the skills the job asks for."
@@ -849,12 +879,13 @@ def _coverage_dimension(job: Application, cv_text: str, full: bool) -> dict:
 
 
 def _score_job(job: Application, profile: dict, cv_text: str, full: bool) -> dict:
+    terms = extract((job.job_description or "") + " " + (job.job_title or ""))
     dimensions = [
-        _technical_dimension(job, profile, cv_text, full),
+        _technical_dimension(job, profile, cv_text, full, terms),
         _experience_dimension(job, profile),
         _seniority_dimension(job, profile),
         _preferences_dimension(job, profile),
-        _coverage_dimension(job, cv_text, full),
+        _coverage_dimension(job, cv_text, full, terms),
     ]
 
     scored = [dim for dim in dimensions if dim["score"] is not None]
@@ -918,7 +949,7 @@ def match_job(db: Session, job_id: int, resume_id: Optional[int] = None) -> dict
         raise HTTPException(status_code=404, detail="Job not found")
 
     profile = _load_profile(db)
-    cv_text, resume_name, cv_missing = _load_cv_text(db, resume_id)
+    cv_text, resume_name, cv_missing = _load_cv_text(db, resume_id, profile["text"])
     report = _score_job(job, profile, cv_text, full=True)
 
     platform_names = {}
@@ -951,7 +982,7 @@ def compare_jobs(db: Session, resume_id: Optional[int] = None, limit: int = 100)
     jobs = candidates.all()
 
     profile = _load_profile(db)
-    cv_text, resume_name, cv_missing = _load_cv_text(db, resume_id)
+    cv_text, resume_name, cv_missing = _load_cv_text(db, resume_id, profile["text"])
 
     platform_ids = {job.platform_id for job in jobs if job.platform_id}
     platform_names = {}

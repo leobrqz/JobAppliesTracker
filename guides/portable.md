@@ -8,10 +8,11 @@
    and download `JobTracker-Windows-x64-<version>.zip` (plus
    `SHA256SUMS.txt` if you want to verify it).
 2. Extract the whole ZIP to a writable folder, for example `D:\Apps\JobTracker`.
-3. Double-click `JobTracker.exe`. It shows a short startup screen, updates the
-   local database schema, starts the bundled backend and frontend on loopback
-   (defaults `43822`/`43821`, or free ports if those are busy), opens your
-   browser, and stays in the system tray.
+3. Double-click `JobTracker.exe`. It shows a short startup screen, starts the
+   bundled FastAPI service on loopback, which also serves the static web
+   interface on a single port (default `43822`, or a free port if busy), opens
+   your browser, and stays in the system tray. Database migrations and seeding
+   run before the service accepts requests.
 4. Use the tray icon to reopen the app, open the data folder, jump to updates
    or stop the services. Closing the browser tab does not stop the app.
 
@@ -28,7 +29,8 @@ JobTracker-Windows-x64/
     version.json
     config.example.env
     backend/              bundled FastAPI backend + Alembic resources
-    frontend/             bundled Next.js standalone UI + node.exe
+    frontend/             bundled static Next.js export (HTML/CSS/JS/fonts)
+                          served by the backend; no Node.js runtime is bundled
   README.md, LICENSE, THIRD_PARTY_NOTICES.md
   data/                   created on first run; never replaced by updates
 ```
@@ -40,7 +42,7 @@ JobTracker-Windows-x64/
 | `data/jobappliestracker.db` | SQLite database: applications, profile, history, settings |
 | `data/storage/` | Uploaded resumes, attachments and documents |
 | `data/.env` | Optional configuration and AI API keys (copied from `app/config.example.env` on first run) |
-| `data/logs/` | `launcher.log`, `backend.log`, `frontend.log` |
+| `data/logs/` | `launcher.log`, `backend.log` (a legacy `frontend.log` may remain from older versions) |
 | `data/updates/` | Temporary downloads, rollback backup and staged update files |
 
 Everything personal stays outside `app/` and `JobTracker.exe`. To back up or
@@ -64,11 +66,11 @@ documents or development dependencies. `backend/storage/` and
   **Update to vX.Y.Z and restart**. The backend downloads the ZIP to
   `data/updates/`, verifies the signed manifest and SHA-256 digest, checks the
   package layout/version/platform and extracts it to a temporary stage. It
-  writes `data/update/apply-request.json`; the launcher stops both services,
+  writes `data/update/apply-request.json`; the launcher stops the local service,
   moves the current `app/` and launcher to `data/updates/backup-<old>-<time>/`,
   installs the staged files and `JobTracker.exe`, writes a pending marker and
   relaunches. The new launcher deletes the pending marker and backup only
-  after backend and frontend start successfully.
+  after the local service and interface answer successfully.
 - **Verification:** stable `vMAJOR.MINOR.PATCH` releases only, from
   `leobrqz/JobAppliesTracker`, fetched over HTTPS with redirects limited to
   GitHub hosts. `update-manifest.json` is signed with Ed25519
@@ -82,7 +84,7 @@ documents or development dependencies. `backend/storage/` and
   material. Downgrades and same-version reinstalls are rejected.
 - **Failure and rollback:** network, signature, hash, layout or disk failures
   before the swap leave the running version and `data/` untouched. If the new
-  version fails to start (init error, API/frontend timeout or early exit), the
+  version fails to start (migration error, API/UI timeout or early exit), the
   new launcher restores the previous `app/` and launcher from the backup,
   records the reason in `data/update/last-error.json`, relaunches the previous
   version and keeps all profile data. If rollback itself cannot complete, the

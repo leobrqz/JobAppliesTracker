@@ -20,6 +20,7 @@ Security model
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -35,10 +36,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urljoin, urlsplit
-
-import httpx
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from app.core.config import bundled_data_dir
 from app.core.version import get_app_version
@@ -83,6 +80,129 @@ ALLOWED_ROOT_FILES = {"JobTracker.exe", "README.md", "LICENSE", "THIRD_PARTY_NOT
 
 class UpdateError(Exception):
     """A user-presentable update failure."""
+
+
+class _HttpResponse:
+    """Minimal response object compatible with the updater's httpx usage."""
+
+    def __init__(self, status_code: int, headers: dict[str, str], content: bytes = b"", stream=None, connection=None):
+        self.status_code = status_code
+        self.headers = headers
+        self.content = content
+        self._stream = stream
+        self._connection = connection
+
+    def iter_bytes(self, chunk_size: int = 65536):
+        response = self._stream
+        try:
+            while True:
+                chunk = response.read(chunk_size)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            try:
+                response.close()
+            except Exception:
+                pass
+            if self._connection is not None:
+                try:
+                    self._connection.close()
+                except Exception:
+                    pass
+            self._stream = None
+
+
+class _StreamContext:
+    def __init__(self, client: "_StdlibClient", url: str, headers: dict[str, str], timeout: float):
+        self.client = client
+        self.url = url
+        self.headers = headers
+        self.timeout = timeout
+        self.response = None
+
+    def __enter__(self) -> _HttpResponse:
+        self.response = self.client._open(self.url, self.headers, self.timeout, stream=True)
+        return self.response
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self.response is not None and self.response._stream is not None:
+            try:
+                self.response._stream.close()
+            except Exception:
+                pass
+
+
+class _StdlibClient:
+    """Tiny HTTPS client backed by urllib/http.client (no httpx import at idle).
+
+    Implements only the two operations the updater uses: non-following GET and
+    streaming GET. Redirects are returned as-is so the updater's allowlist can
+    validate each hop. TLS uses certifi's CA bundle when available.
+    """
+
+    def __init__(self, timeout: float = 20.0, connect_timeout: float = 10.0):
+        self.timeout = timeout
+        self.connect_timeout = connect_timeout
+        self._connection = None
+
+    def _ssl_context(self):
+        import ssl
+
+        try:
+            import certifi
+
+            return ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            return ssl.create_default_context()
+
+    def _open(self, url: str, headers: dict[str, str], timeout: float, *, stream: bool) -> _HttpResponse:
+        import http.client
+        import urllib.parse
+
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.hostname or ""
+        port = parsed.port
+        path = parsed.path or "/"
+        if parsed.query:
+            path += "?" + parsed.query
+        request_headers = {"User-Agent": "JobAppliesTracker-Updater", **headers}
+        if parsed.scheme.lower() == "https":
+            connection = http.client.HTTPSConnection(host, port or 443, timeout=timeout, context=self._ssl_context())
+        else:
+            connection = http.client.HTTPConnection(host, port or 80, timeout=timeout)
+        try:
+            connection.request("GET", path, headers=request_headers)
+            response = connection.getresponse()
+            header_map = {key.lower(): value for key, value in response.getheaders()}
+            status = response.status
+            if stream:
+                return _HttpResponse(status, header_map, stream=response, connection=connection)
+            try:
+                content = response.read()
+            finally:
+                response.close()
+            return _HttpResponse(status, header_map, content=content)
+        finally:
+            if not stream:
+                connection.close()
+
+    def get(self, url: str, *, headers: dict[str, str] | None = None, follow_redirects: bool = False) -> _HttpResponse:
+        # Redirects are never followed internally; the caller validates each
+        # Location against the GitHub allowlist.
+        return self._open(url, headers or {}, self.timeout, stream=False)
+
+    def stream(self, method: str, url: str, *, headers: dict[str, str] | None = None, follow_redirects: bool = False) -> _StreamContext:
+        return _StreamContext(self, url, headers or {}, self.timeout)
+
+    def close(self) -> None:
+        connection = self._connection
+        self._connection = None
+        if connection is not None:
+            try:
+                connection.close()
+            except Exception:
+                pass
 
 
 @dataclass
@@ -151,11 +271,17 @@ def verify_manifest_signature(
         raise UpdateError("The update manifest has an invalid size.")
     if not signature_bytes or len(signature_bytes) > MAX_SIGNATURE_BYTES:
         raise UpdateError("The update manifest signature has an invalid size.")
+    # Imported lazily so cryptography's native extension is not loaded during
+    # startup; the first background/manual update check loads the maintained,
+    # audited Ed25519 implementation bundled with the app.
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
     try:
         key = Ed25519PublicKey.from_public_bytes(base64.b64decode(public_key_b64, validate=True))
         signature = base64.b64decode(signature_bytes.strip(), validate=True)
         key.verify(signature, manifest_bytes)
-    except (ValueError, InvalidSignature) as error:
+    except (ValueError, binascii.Error, InvalidSignature) as error:
         raise UpdateError("The update manifest signature is invalid.") from error
 
 
@@ -218,7 +344,7 @@ def validate_manifest(
 
 
 def _request_small(
-    client: httpx.Client,
+    client: "httpx.Client",
     url: str,
     *,
     max_bytes: int,
@@ -229,7 +355,9 @@ def _request_small(
         _validate_https_url(current)
         try:
             response = client.get(current, headers=headers, follow_redirects=False)
-        except httpx.HTTPError as error:
+        except UpdateError:
+            raise
+        except Exception as error:
             raise UpdateError("Could not reach GitHub. Check your internet connection and try again.") from error
         if response.status_code in REDIRECT_STATUSES:
             location = response.headers.get("location")
@@ -378,7 +506,7 @@ def check_summary(current_version: str, candidate: UpdateCandidate | None) -> di
 
 
 def _download_package(
-    client: httpx.Client,
+    client: "httpx.Client",
     url: str,
     destination: Path,
     *,
@@ -421,7 +549,9 @@ def _download_package(
                 if not hmac.compare_digest(digest.hexdigest(), expected_sha256):
                     raise UpdateError("The downloaded update failed integrity verification (SHA-256 mismatch).")
                 return
-        except httpx.HTTPError as error:
+        except UpdateError:
+            raise
+        except Exception as error:
             raise UpdateError("The update download was interrupted. Check your connection and try again.") from error
     raise UpdateError("Too many redirects while downloading the update.")
 
@@ -525,11 +655,15 @@ def _validate_and_extract_archive(
 
 
 def _validate_extracted_layout(payload: Path, manifest: dict[str, Any]) -> None:
+    frontend = payload / "app" / "frontend"
+    static_frontend = (frontend / "dashboard.html").is_file()
     required_windows = [
         payload / "JobTracker.exe",
         payload / "app" / "backend" / "jat-backend.exe",
-        payload / "app" / "frontend" / "node.exe",
     ]
+    if not static_frontend:
+        # Packages up to v0.3.0 shipped a Node standalone frontend.
+        required_windows.append(frontend / "node.exe")
     for executable in required_windows:
         if not executable.is_file() or executable.stat().st_size < 10_000:
             raise UpdateError("The update package is missing a required executable.")
@@ -537,11 +671,17 @@ def _validate_extracted_layout(payload: Path, manifest: dict[str, Any]) -> None:
             if handle.read(2) != b"MZ":
                 raise UpdateError("The update package contains an invalid Windows executable.")
 
-    for required in [
-        payload / "app" / "frontend" / "server.js",
-        payload / "app" / "frontend" / "apps" / "web" / ".next" / "BUILD_ID",
-        payload / "app" / "config.example.env",
-    ]:
+    if static_frontend:
+        if not (frontend / "_next" / "static").is_dir():
+            raise UpdateError("The update package is incomplete.")
+        required_files = [payload / "app" / "config.example.env"]
+    else:
+        required_files = [
+            frontend / "server.js",
+            frontend / "apps" / "web" / ".next" / "BUILD_ID",
+            payload / "app" / "config.example.env",
+        ]
+    for required in required_files:
         if not required.is_file():
             raise UpdateError("The update package is incomplete.")
 
@@ -648,7 +788,7 @@ def request_apply(
 
 
 def download_and_stage(
-    client: httpx.Client,
+    client: "httpx.Client",
     current_version: str,
     candidate: UpdateCandidate,
     data_dir: Path,
@@ -709,7 +849,7 @@ class UpdateManager:
         self._candidate: UpdateCandidate | None = None
         self._stop = threading.Event()
         self._started = False
-        self._http = httpx.Client(timeout=httpx.Timeout(20.0, connect=10.0), follow_redirects=False)
+        self._http = None
         self._state: dict[str, Any] = {
             "status": "idle",
             "message": "",
@@ -732,6 +872,11 @@ class UpdateManager:
     def portable(self) -> bool:
         app_root = os.environ.get("JOBAPPLIES_APP_ROOT", "").strip()
         return bool(app_root) and bundled_data_dir() is not None
+
+    def _get_http(self):
+        if self._http is None:
+            self._http = _StdlibClient(timeout=20.0, connect_timeout=10.0)
+        return self._http
 
     def _current_version(self) -> str:
         return normalize_version(get_app_version())
@@ -784,7 +929,7 @@ class UpdateManager:
                 progress=0,
             )
             try:
-                candidate = resolve_latest_update(self._http, current)
+                candidate = resolve_latest_update(self._get_http(), current)
                 summary = check_summary(current, candidate)
                 with self._lock:
                     self._candidate = candidate
@@ -871,7 +1016,7 @@ class UpdateManager:
 
         try:
             manifest, stage_dir = download_and_stage(
-                self._http,
+                self._get_http(),
                 current,
                 candidate,
                 data_dir,
@@ -898,7 +1043,8 @@ class UpdateManager:
     def shutdown(self) -> None:
         self._stop.set()
         try:
-            self._http.close()
+            if self._http is not None:
+                self._http.close()
         except Exception:
             pass
 

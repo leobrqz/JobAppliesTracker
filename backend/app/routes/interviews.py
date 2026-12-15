@@ -17,8 +17,8 @@ router = APIRouter(prefix="/api/interviews", tags=["interviews"])
 
 
 @router.get("/")
-def root(db: Session = Depends(get_db)):
-    return interviews.workspace(db)
+def root(compact: bool = Query(default=False), db: Session = Depends(get_db)):
+    return interviews.workspace(db, include_descriptions=not compact)
 
 
 @router.get("/history")

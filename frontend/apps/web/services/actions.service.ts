@@ -38,6 +38,10 @@ export function getActions(params?: ActionParams): Promise<ApiResult<ActionRespo
   return apiRequest<ActionResponse[]>(`/api/actions/${buildQuery(params)}`)
 }
 
+export function getReminderActions(): Promise<ApiResult<ActionResponse[]>> {
+  return apiRequest<ActionResponse[]>("/api/actions/reminders")
+}
+
 export function getAction(id: number): Promise<ApiResult<ActionResponse>> {
   return apiRequest<ActionResponse>(`/api/actions/${id}`)
 }

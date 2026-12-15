@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ReminderProvider, useReminders } from "@/components/ReminderProvider"
 import type { ActionResponse } from "@/types"
 
-const { mockAction, mockGetActions, mockPush } = vi.hoisted(() => ({
+const { mockAction, mockGetActions, mockGetLabels, mockPush } = vi.hoisted(() => ({
   mockGetActions: vi.fn(),
+  mockGetLabels: vi.fn(),
   mockPush: vi.fn(),
   mockAction: {
     id: 9,
@@ -26,19 +27,12 @@ const { mockAction, mockGetActions, mockPush } = vi.hoisted(() => ({
 
 vi.mock("@/services/actions.service", () => ({
   getActions: mockGetActions,
+  getReminderActions: mockGetActions,
 }))
 
 vi.mock("@/services/applications.service", () => ({
-  getApplications: vi.fn().mockResolvedValue({
-    data: [
-      {
-        id: 1,
-        job_title: "Backend Developer",
-        company: "Acme",
-      },
-    ],
-    error: null,
-  }),
+  getApplications: vi.fn().mockResolvedValue({ data: [], error: null }),
+  getApplicationLabels: mockGetLabels,
 }))
 
 vi.mock("next/navigation", () => ({
@@ -81,6 +75,10 @@ describe("ReminderProvider", () => {
     // The in-memory dedupe survives cleanup by design; use a fresh key per test.
     mockAction.id = actionSequence++
     mockGetActions.mockResolvedValue({ data: [mockAction], error: null })
+    mockGetLabels.mockResolvedValue({
+      data: [{ id: 1, job_title: "Backend Developer", company: "Acme" }],
+      error: null,
+    })
   })
 
   afterEach(() => {

@@ -67,6 +67,7 @@ import { usePreference } from "@/hooks/usePreference"
 import {
   archiveApplication,
   deleteApplication,
+  getApplication,
   restoreApplication,
   updateApplication,
 } from "@/services/applications.service"
@@ -109,6 +110,11 @@ export function ApplicationTable({
   const [appointmentsApp, setAppointmentsApp] = useState<ApplicationResponse | null>(null)
   const [workspaceApp, setWorkspaceApp] = useState<ApplicationResponse | null>(null)
   const [detailApp, setDetailApp] = useState<ApplicationResponse | null>(null)
+  const openDetail = useCallback(async (application: ApplicationResponse) => {
+    const result = await getApplication(application.id)
+    if (result.error) toast.error(result.error)
+    setDetailApp(result.data ?? application)
+  }, [])
   const [editingCell, setEditingCell] = useState<{ id: number; field: "work_mode" | "status" } | null>(
     null,
   )
@@ -243,7 +249,7 @@ export function ApplicationTable({
             type="button"
             variant="link"
             className="h-auto max-w-[min(100%,16rem)] cursor-pointer justify-start truncate p-0 font-medium"
-            onClick={() => setDetailApp(row.original)}
+            onClick={() => void openDetail(row.original)}
           >
             {getValue()}
           </Button>

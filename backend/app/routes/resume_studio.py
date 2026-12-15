@@ -13,7 +13,7 @@ from app.models.application import Application
 from app.services.resume import get_resume_for_download
 from app.services.resume_analysis import analyze, concept, extract, Term
 from app.services.resume_draft import language, profile_text, rewrite, tailor
-from app.services.resume_files import export_document, read_resume, MAX_FILE, MAX_TEXT
+from app.services.resume_limits import MAX_FILE, MAX_TEXT
 
 router = APIRouter(prefix="/api/studio", tags=["resume studio"])
 
@@ -91,17 +91,23 @@ def list_models(provider: Provider):
 
 @router.post("/import")
 def upload(file: UploadFile, provider: Provider | None = None, model: str | None = None, effort: str | None = None):
+    from app.services.resume_files import read_resume
+
     return read_resume(file.file.read(MAX_FILE + 1), provider, model, effort)
 
 
 @router.get("/import/{resume_id}")
 def from_library(resume_id: int, db: Session = Depends(get_db)):
+    from app.services.resume_files import read_resume
+
     return read_resume(_library_data(resume_id, db))
 
 
 @router.post("/import/{resume_id}")
 def scan_from_library(resume_id: int, provider: Provider, model: str | None = None,
                       effort: str | None = None, db: Session = Depends(get_db)):
+    from app.services.resume_files import read_resume
+
     return read_resume(_library_data(resume_id, db), provider, model, effort)
 
 
@@ -126,6 +132,8 @@ def open_canvas(data: CanvasInputs):
 
 @router.post("/canvas/layout")
 def layout(data: Export):
+    from app.services.resume_files import export_document
+
     pages = []
     export_document(data.cv, data.template, "pdf", pages=pages)
     return pages
@@ -186,6 +194,8 @@ def matches(data: Text, db: Session = Depends(get_db)):
 
 @router.post("/export")
 def export(data: Export):
+    from app.services.resume_files import export_document
+
     mime = "application/pdf" if data.format == "pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     return Response(export_document(data.cv, data.template, data.format), media_type=mime,
                     headers={"Content-Disposition": f'attachment; filename="resume.{data.format}"', "Cache-Control": "no-store"})

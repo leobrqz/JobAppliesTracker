@@ -131,3 +131,29 @@ class ApplicationResponse(BaseModel):
     archived_at: Optional[datetime]
     created_at: datetime
     updated_at: datetime
+
+
+class ApplicationSummaryResponse(BaseModel):
+    """Application list row without the potentially large job_description text."""
+
+    model_config = {"from_attributes": True}
+
+    id: int
+    platform_id: int
+    job_title: str
+    company: Optional[str]
+    company_id: Optional[int]
+    salary: Optional[Decimal]
+    salary_currency: Optional[str]
+    pay_period: Optional[str]
+    seniority: Optional[str]
+    contract_type: Optional[str]
+    work_mode: Optional[str]
+    application_url: Optional[str]
+    current_stage: str
+    status: str
+    applied_at: datetime
+    resume_id: Optional[int]
+    archived_at: Optional[datetime]
+    created_at: datetime
+    updated_at: datetime

@@ -1,4 +1,7 @@
-export const dynamic = "force-dynamic"
+// Static-friendly route so `next build` works for both dev/standalone and the
+// static portable export. The portable Windows package serves /runtime-config
+// from FastAPI on the loopback origin; dev falls back to NEXT_PUBLIC_API_URL.
+export const dynamic = "force-static"
 export const revalidate = 0
 
 export function GET() {

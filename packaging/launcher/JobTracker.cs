@@ -394,9 +394,10 @@ namespace JobTrackerLauncher
                 SetStatus("Checking installation files…");
                 if (!File.Exists(_versionFile))
                     throw new InvalidOperationException("The application files are missing. Download a fresh ZIP from the releases page.");
-                if (!File.Exists(_backendExe) || !File.Exists(_frontendNode) || !File.Exists(_frontendServer))
+                if (!File.Exists(_backendExe))
                     throw new InvalidOperationException("The application files are incomplete. Download a fresh ZIP from the releases page.");
-                if (!File.Exists(Path.Combine(_frontendDir, "apps", "web", ".next", "BUILD_ID")))
+                if (!File.Exists(Path.Combine(_frontendDir, "dashboard.html")) ||
+                    !Directory.Exists(Path.Combine(_frontendDir, "_next", "static")))
                     throw new InvalidOperationException("The interface files are incomplete. Download a fresh ZIP from the releases page.");
                 _version = ReadVersion(_versionFile);
                 if (_version == null)
@@ -406,35 +407,21 @@ namespace JobTrackerLauncher
                 Log("Starting JobTracker " + _version + " from " + _root + " (data: " + _dataDir + ")");
 
                 _backendPort = FindFreePort(_preferredBackendPort);
-                _frontendPort = FindFreePort(_preferredFrontendPort);
-                while (_frontendPort == _backendPort) _frontendPort = FindFreePort(0);
+                _frontendPort = _backendPort;
 
-                SetStatus("Updating the local database…");
-                RunDatabaseInit();
-
-                SetStatus("Starting the local API…");
+                SetStatus("Starting the local service…");
                 StartBackend();
-                if (!WaitForUrl("http://127.0.0.1:" + _backendPort + "/api/meta", _backendProcess, 120000))
+                if (!WaitForUrl("http://127.0.0.1:" + _backendPort + "/dashboard", _backendProcess, 120000))
                 {
                     string detail = _backendProcess != null && _backendProcess.HasExited
-                        ? "The API stopped during startup (exit " + _backendProcess.ExitCode + ")."
-                        : "The API did not respond in time.";
+                        ? "The service stopped during startup (exit " + _backendProcess.ExitCode + ")."
+                        : "The service did not respond in time.";
                     throw new InvalidOperationException(detail + " See data\\logs\\backend.log.");
                 }
 
-                SetStatus("Starting the interface…");
-                StartFrontend();
-                if (!WaitForUrl("http://127.0.0.1:" + _frontendPort + "/dashboard", _frontendProcess, 120000))
-                {
-                    string detail = _frontendProcess != null && _frontendProcess.HasExited
-                        ? "The interface stopped during startup (exit " + _frontendProcess.ExitCode + ")."
-                        : "The interface did not respond in time.";
-                    throw new InvalidOperationException(detail + " See data\\logs\\frontend.log.");
-                }
-
-                _url = "http://127.0.0.1:" + _frontendPort + "/dashboard";
+                _url = "http://127.0.0.1:" + _backendPort + "/dashboard";
                 WriteRuntime();
-                Log("Ready at " + _url + " (backend port " + _backendPort + ")");
+                Log("Ready at " + _url + " (single loopback port " + _backendPort + ")");
 
                 bool wasUpdate = _pendingUpdate != null;
                 if (wasUpdate) CompletePendingUpdate();
@@ -545,7 +532,9 @@ namespace JobTrackerLauncher
             env["JOBAPPLIES_APP_VERSION"] = _version;
             env["DATABASE_URL"] = "sqlite:///" + Path.Combine(_dataDir, "jobappliestracker.db").Replace('\\', '/');
             env["STORAGE_DIR"] = Path.Combine(_dataDir, "storage");
-            env["CORS_ORIGINS"] = "http://127.0.0.1:" + _frontendPort + ",http://localhost:" + _frontendPort;
+            env["CORS_ORIGINS"] = "http://127.0.0.1:" + _backendPort + ",http://localhost:" + _backendPort;
+            env["JOBAPPLIES_FRONTEND_DIR"] = _frontendDir;
+            env["JOBAPPLIES_ORIGIN"] = "http://127.0.0.1:" + _backendPort;
             env["JOBAPPLIES_HOST"] = "127.0.0.1";
             env["PYTHONUNBUFFERED"] = "1";
             env["PYTHONIOENCODING"] = "utf-8";
@@ -683,7 +672,7 @@ namespace JobTrackerLauncher
             {
                 if (process != null && process.HasExited) return false;
                 if (ProbeUrl(url)) return true;
-                Thread.Sleep(400);
+                Thread.Sleep(50);
             }
             return false;
         }
@@ -771,8 +760,7 @@ namespace JobTrackerLauncher
                 ThreadPool.QueueUserWorkItem(delegate { ApplyUpdateRequest(); });
                 return;
             }
-            if ((_backendProcess != null && _backendProcess.HasExited) ||
-                (_frontendProcess != null && _frontendProcess.HasExited))
+            if (_backendProcess != null && _backendProcess.HasExited)
             {
                 Log("A JobTracker service stopped unexpectedly.");
                 try
@@ -807,10 +795,8 @@ namespace JobTrackerLauncher
             lock (_childLock)
             {
                 KillProcessTree(_backendProcess);
-                KillProcessTree(_frontendProcess);
                 KillProcessTree(_windowlessProcess);
                 _backendProcess = null;
-                _frontendProcess = null;
                 _windowlessProcess = null;
             }
         }
@@ -979,12 +965,14 @@ namespace JobTrackerLauncher
                 Convert.ToString(appVersion.ContainsKey("platform") ? appVersion["platform"] : "") != "windows-x64")
                 throw new InvalidOperationException("Update payload version or platform mismatch.");
 
-            string[] executables = new string[]
+            string frontend = Path.Combine(payload, "app", "frontend");
+            bool staticFrontend = File.Exists(Path.Combine(frontend, "dashboard.html"));
+            List<string> executables = new List<string>
             {
                 Path.Combine(payload, "JobTracker.exe"),
-                Path.Combine(payload, "app", "backend", "jat-backend.exe"),
-                Path.Combine(payload, "app", "frontend", "node.exe")
+                Path.Combine(payload, "app", "backend", "jat-backend.exe")
             };
+            if (!staticFrontend) executables.Add(Path.Combine(frontend, "node.exe"));
             foreach (string executable in executables)
             {
                 if (!File.Exists(executable)) throw new InvalidOperationException("Update payload is missing an executable.");
@@ -995,15 +983,24 @@ namespace JobTrackerLauncher
                     if (first != 'M' || second != 'Z') throw new InvalidOperationException("Update payload contains an invalid executable.");
                 }
             }
-            foreach (string required in new string[]
+            if (staticFrontend)
             {
-                Path.Combine(payload, "app", "frontend", "server.js"),
-                Path.Combine(payload, "app", "frontend", "apps", "web", ".next", "BUILD_ID"),
-                Path.Combine(payload, "app", "config.example.env")
-            })
-            {
-                if (!File.Exists(required)) throw new InvalidOperationException("Update payload is incomplete: missing " + Path.GetFileName(required));
+                if (!Directory.Exists(Path.Combine(frontend, "_next", "static")))
+                    throw new InvalidOperationException("Update payload is incomplete: missing static interface assets");
             }
+            else
+            {
+                foreach (string required in new string[]
+                {
+                    Path.Combine(frontend, "server.js"),
+                    Path.Combine(frontend, "apps", "web", ".next", "BUILD_ID")
+                })
+                {
+                    if (!File.Exists(required)) throw new InvalidOperationException("Update payload is incomplete: missing " + Path.GetFileName(required));
+                }
+            }
+            if (!File.Exists(Path.Combine(payload, "app", "config.example.env")))
+                throw new InvalidOperationException("Update payload is incomplete: missing config.example.env");
         }
 
         private void RelaunchOnUi(string executable)

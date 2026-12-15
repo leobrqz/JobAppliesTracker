@@ -26,8 +26,17 @@ export function getApplications(filters?: ApplicationFilters): Promise<ApiResult
   return apiRequest<ApplicationResponse[]>(`/api/applications/${buildFiltersQuery(filters)}`)
 }
 
+export function getApplicationSummaries(filters?: ApplicationFilters): Promise<ApiResult<ApplicationResponse[]>> {
+  return apiRequest<ApplicationResponse[]>(`/api/applications/summary${buildFiltersQuery(filters)}`)
+}
+
 export function getApplication(id: number): Promise<ApiResult<ApplicationResponse>> {
   return apiRequest<ApplicationResponse>(`/api/applications/${id}`)
+}
+
+export function getApplicationLabels(ids?: number[]): Promise<ApiResult<Array<{ id: number; job_title: string; company?: string | null }>>> {
+  const qs = ids && ids.length ? `?ids=${ids.join(",")}` : ""
+  return apiRequest<Array<{ id: number; job_title: string; company?: string | null }>>(`/api/applications/labels${qs}`)
 }
 
 export function createApplication(data: ApplicationCreateInput): Promise<ApiResult<ApplicationResponse>> {

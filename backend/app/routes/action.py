@@ -48,6 +48,41 @@ def create_action(data: ActionCreate, db: Session = Depends(get_db)) -> ActionRe
     return action_service.create_action(db, data)
 
 
+@router.get("/reminders")
+def list_reminder_actions(db: Session = Depends(get_db)):
+    """Minimal open-action payload for the reminder bell (no checklists)."""
+    from app.models.action import Action
+
+    rows = (
+        db.query(
+            Action.id,
+            Action.application_id,
+            Action.title,
+            Action.status,
+            Action.priority,
+            Action.due_at,
+            Action.remind_at,
+            Action.completed_at,
+        )
+        .filter(Action.status == "open")
+        .order_by(Action.due_at.asc().nulls_last(), Action.id.asc())
+        .all()
+    )
+    return [
+        {
+            "id": row_id,
+            "application_id": application_id,
+            "title": title,
+            "status": status,
+            "priority": priority,
+            "due_at": due_at.isoformat() if due_at else None,
+            "remind_at": remind_at.isoformat() if remind_at else None,
+            "completed_at": completed_at.isoformat() if completed_at else None,
+        }
+        for row_id, application_id, title, status, priority, due_at, remind_at, completed_at in rows
+    ]
+
+
 @router.get("/{action_id}", response_model=ActionResponse)
 def get_action(action_id: int, db: Session = Depends(get_db)) -> ActionResponse:
     action = action_service.get_action(db, action_id)

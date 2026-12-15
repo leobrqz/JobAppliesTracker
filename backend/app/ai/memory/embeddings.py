@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import math
 
-import httpx
 from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.exc import OperationalError, ProgrammingError
@@ -38,6 +37,8 @@ def embed(texts: list[str]) -> list[list[float]]:
         raise HTTPException(422, "Configure OPENAI_API_KEY in backend/.env to enable semantic search.")
     if any(not text or len(text) > MAX_INDEX_CHARS for text in texts):
         raise HTTPException(422, f"Each text must be between 1 and {MAX_INDEX_CHARS} characters to index.")
+    import httpx
+
     key = settings.OPENAI_API_KEY.get_secret_value().strip()
     url = "https://api.openai.com/v1/embeddings"
     headers = {"Authorization": f"Bearer {key}"}

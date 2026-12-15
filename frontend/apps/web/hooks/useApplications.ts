@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { getApplications } from "@/services/applications.service"
+import { getApplicationSummaries } from "@/services/applications.service"
 import type { ApplicationFilters, ApplicationResponse } from "@/types"
 
 export function useApplications(filters: ApplicationFilters = {}) {
@@ -17,7 +17,7 @@ export function useApplications(filters: ApplicationFilters = {}) {
     const currentRequest = ++requestId.current
     setIsLoading(true)
     setError(null)
-    const result = await getApplications(filters)
+    const result = await getApplicationSummaries(filters)
     if (currentRequest !== requestId.current) return
     if (result.error !== null) {
       setError(result.error)

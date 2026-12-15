@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.models.application import Application
 from app.models.resume import Resume
 from app.services.resume import get_resume_for_download, upload_resume
-from app.services.resume_files import export_document, read_resume, MAX_FILE, MAX_TEXT
+from app.services.resume_limits import MAX_FILE, MAX_TEXT
 
 
 class Version(BaseModel):
@@ -28,6 +28,8 @@ def catalog(db: Session):
 
 
 def shared_text(db: Session, resume_id: int):
+    from app.services.resume_files import read_resume
+
     resume, path = get_resume_for_download(db, resume_id)
     with open(path, "rb") as stream:
         result = read_resume(stream.read(MAX_FILE + 1))
@@ -37,6 +39,8 @@ def shared_text(db: Session, resume_id: int):
 
 
 def save_version(db: Session, data: Version, *, before_commit=None):
+    from app.services.resume_files import export_document
+
     content = export_document(data.cv, data.template, data.format)
     job = None
     if data.job_id:

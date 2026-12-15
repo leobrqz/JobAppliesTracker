@@ -144,15 +144,22 @@ def providers() -> list[dict]:
     return [{"id": "offline", "model": "Offline question bank"}, *resume_ai.providers()]
 
 
-def jobs(db: Session) -> list[dict]:
-    rows = db.query(Application).filter(Application.archived_at.is_(None)) \
-        .order_by(Application.applied_at.desc(), Application.id.desc()).all()
-    return [{"id": a.id, "role": a.job_title, "company": a.company or "",
-             "description": (a.job_description or "")[:2000]} for a in rows]
+def jobs(db: Session, *, include_descriptions: bool = True) -> list[dict]:
+    if include_descriptions:
+        rows = db.query(Application).filter(Application.archived_at.is_(None)) \
+            .order_by(Application.applied_at.desc(), Application.id.desc()).all()
+        return [{"id": a.id, "role": a.job_title, "company": a.company or "",
+                 "description": (a.job_description or "")[:2000]} for a in rows]
+    rows = db.query(Application.id, Application.job_title, Application.company).filter(
+        Application.archived_at.is_(None)
+    ).order_by(Application.applied_at.desc(), Application.id.desc()).all()
+    return [{"id": row_id, "role": title, "company": company or ""}
+            for row_id, title, company in rows]
 
 
-def workspace(db: Session) -> dict:
-    return {"providers": providers(), "jobs": jobs(db), "sessions": list_sessions(db)}
+def workspace(db: Session, *, include_descriptions: bool = True) -> dict:
+    return {"providers": providers(), "jobs": jobs(db, include_descriptions=include_descriptions),
+            "sessions": list_sessions(db)}
 
 
 def list_sessions(db: Session) -> list[dict]:

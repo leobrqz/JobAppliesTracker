@@ -54,7 +54,7 @@ export default function InterviewsPage() {
 
   useEffect(() => {
     let current = true
-    void interviews<Workspace>("/").then(async (result) => {
+    void interviews<Workspace>("/?compact=true").then(async (result) => {
       if (!current) return
       if (!result.data) {
         setError(result.error)

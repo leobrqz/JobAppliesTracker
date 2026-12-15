@@ -10,6 +10,9 @@ vi.mock("@/services/applications.service", () => ({
   getApplications: vi.fn(
     () => new Promise<ApiResult<ApplicationResponse[]>>((resolve) => pending.push(resolve)),
   ),
+  getApplicationSummaries: vi.fn(
+    () => new Promise<ApiResult<ApplicationResponse[]>>((resolve) => pending.push(resolve)),
+  ),
 }))
 
 function application(id: number, company: string): ApplicationResponse {

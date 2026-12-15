@@ -5,12 +5,11 @@ also redistributes the following runtimes and libraries, each under its own
 license; nothing here changes those licenses.
 
 - **Python** (embedded in the backend bundle) — PSF License.
-- **Node.js** (`app/frontend/node.exe`) — MIT-style Node.js license; the
-  license text from the build machine is included as `app/frontend/NODE_LICENSE.txt`
-  when available.
 - **Next.js, React, React DOM and frontend packages** — MIT and other
-  permissive licenses; package metadata is in `app/frontend/node_modules` and
-  `app/frontend/apps/web/package.json`.
+  permissive licenses; the compiled static interface (HTML, CSS, JavaScript
+  and fonts) is in `app/frontend`. No Node.js runtime or `node_modules` tree
+  is bundled; `app/frontend/node.exe` is a tiny compatibility marker required
+  by older v0.3.0 update validators and is never executed.
 - **FastAPI, Starlette, Pydantic, SQLAlchemy, Alembic, Uvicorn, HTTPX,
   pydantic-ai, keyring, pypdfium2, python-docx, reportlab, Pillow and other
   backend packages** — MIT, BSD, Apache-2.0, PSF and other permissive or

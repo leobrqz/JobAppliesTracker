@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.models.resume import CanvasVersion
-from app.services.resume_files import MAX_TEXT
+from app.services.resume_limits import MAX_TEXT
 
 
 class Section(BaseModel):

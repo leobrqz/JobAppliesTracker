@@ -11,7 +11,7 @@ from app.core.database import get_db
 from app.ai.streaming.chat import ChatRequest, stream
 from app.models.assistant import Conversation, Turn
 from app.services import assistant, chat_context, knowledge, resume_ai
-from app.services.resume_files import MAX_FILE, read_resume
+from app.services.resume_limits import MAX_FILE
 from app.services.resume_library import catalog
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
@@ -167,6 +167,8 @@ def attach(file: UploadFile, provider: resume_ai.Provider | None = Form(None),
         if not text or len(text) > 40000 or "\x00" in text:
             raise HTTPException(422, "Choose a text file of 1 to 40,000 characters.")
     else:
+        from app.services.resume_files import read_resume
+
         scanned = read_resume(content, provider, model, effort)
         if "text" not in scanned:
             raise HTTPException(422, "This file needs a scan. Confirm the AI provider first.")

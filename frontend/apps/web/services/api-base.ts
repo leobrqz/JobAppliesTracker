@@ -1,6 +1,6 @@
 declare global {
   interface Window {
-    __JOBTRACKER_CONFIG__?: { apiUrl?: string }
+    __JOBTRACKER_CONFIG__?: { apiUrl?: string; routeChunks?: Record<string, string[]> }
   }
 }
 

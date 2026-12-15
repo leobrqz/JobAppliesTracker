@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -40,13 +41,23 @@ from app.routes.update import router as update_router
 
 @asynccontextmanager
 async def lifespan(_app):
-    # Finish or undo resume deletions interrupted by a crash or a locked file.
-    from app.services.data_transfer import recover_pending_restore
-    from app.services.resume import reconcile_pending_resume_deletions
+    from pathlib import Path
 
-    recover_pending_restore()
-    reconcile_pending_resume_deletions()
+    from app.core.config import settings
+
+    storage = settings.storage_path
+    # Finish or undo a restore/resume deletion only when a crash left a marker.
+    if (storage / ".restore-backups" / "pending.json").is_file():
+        from app.services.data_transfer import recover_pending_restore
+
+        recover_pending_restore()
+    deletions = storage / ".resume-deletions"
+    if deletions.is_dir() and any(deletions.glob("*.json")):
+        from app.services.resume import reconcile_pending_resume_deletions
+
+        reconcile_pending_resume_deletions()
     # Portable builds check GitHub in the background; startup never waits on it.
+    # The import is cheap now (HTTP/crypto load lazily inside the checker).
     from app.services.updater import updater_manager
 
     updater_manager.start_background()
@@ -115,3 +126,14 @@ app.include_router(memory_router)
 app.include_router(meta_router)
 app.include_router(stage_router)
 app.include_router(update_router)
+
+# Portable Windows builds serve the static Next.js export from this same
+# loopback origin. Development/source runs leave JOBAPPLIES_FRONTEND_DIR unset
+# and keep using the Next dev/preview server.
+_frontend_dir = os.environ.get("JOBAPPLIES_FRONTEND_DIR", "").strip()
+if _frontend_dir:
+    from pathlib import Path
+
+    from app.core.frontend import register_frontend
+
+    register_frontend(app, Path(_frontend_dir))

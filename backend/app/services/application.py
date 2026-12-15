@@ -3,7 +3,7 @@ from datetime import date, datetime, time
 from typing import Optional
 
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.models.application import Application
 from app.schemas.application import ApplicationCreate, ApplicationUpdate
@@ -11,12 +11,13 @@ from app.core import utcnow
 from app.core.constants import normalize_status
 from app.services.application_history import _append_history_and_update_stage
 from app.services.stage import validate_stage
+from app.services.resume_analysis import _MN_TABLE
 
 
 def normalize_search(value: str) -> str:
     """Lowercase and strip accents so "hibrido" matches "Híbrido"."""
     decomposed = unicodedata.normalize("NFD", value)
-    without_accents = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
+    without_accents = decomposed.translate(_MN_TABLE)
     return " ".join(without_accents.lower().split())
 
 
@@ -40,8 +41,11 @@ def get_applications(
     work_mode: Optional[str] = None,
     q: Optional[str] = None,
     limit: Optional[int] = None,
+    defer_description: bool = False,
 ) -> list[Application]:
     query = db.query(Application)
+    if defer_description:
+        query = query.options(defer(Application.job_description))
     if archived:
         query = query.filter(Application.archived_at.is_not(None))
     else:
@@ -61,6 +65,10 @@ def get_applications(
         query = query.filter(Application.company_id == company_id)
     if work_mode is not None:
         query = query.filter(Application.work_mode == work_mode)
+    if q and q.strip():
+        from sqlalchemy.orm import joinedload
+
+        query = query.options(joinedload(Application.platform))
     results = query.order_by(Application.applied_at.desc(), Application.id.desc()).all()
 
     if q and q.strip():

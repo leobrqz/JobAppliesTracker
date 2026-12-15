@@ -33,7 +33,7 @@ from app.services import (
     resume as resume_service,
 )
 from app.services.resume_analysis import evidence, extract
-from app.services.resume_files import MAX_FILE, read_resume
+from app.services.resume_limits import MAX_FILE
 
 router = APIRouter(prefix="/api/extension", tags=["extension"])
 
@@ -151,6 +151,8 @@ def _resume_text(db: Session, resume_id: int) -> str:
     _resume, path = resume_service.get_resume_for_download(db, resume_id)
     if Path(path).stat().st_size > MAX_FILE:
         raise HTTPException(status_code=413, detail="Choose a resume file up to 10 MB")
+    from app.services.resume_files import read_resume
+
     result = read_resume(Path(path).read_bytes())
     text = (result.get("text") or "").strip()
     if not text:

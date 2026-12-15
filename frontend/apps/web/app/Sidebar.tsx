@@ -43,6 +43,7 @@ import {
 } from "@workspace/ui/components/command"
 import { ReminderBell } from "@/components/ReminderBell"
 import { usePreference } from "@/hooks/usePreference"
+import { preloadRoute } from "@/lib/route-preload"
 
 const groups = {
   "Job search": [
@@ -85,6 +86,9 @@ function Navigation({
         title={label}
         aria-label={label}
         onClick={close}
+        onPointerEnter={() => preloadRoute(href)}
+        onFocus={() => preloadRoute(href)}
+        onTouchStart={() => preloadRoute(href)}
         className="nav-item"
         aria-current={path === href ? "page" : undefined}
       >
@@ -199,6 +203,43 @@ export function Workspace({ children }: { children: ReactNode }) {
   const [drawer, setDrawer] = useState(false)
   const [open, setOpen] = useState(false)
   const { resolvedTheme, setTheme } = useTheme()
+
+  useEffect(() => {
+    let cancelled = false
+    let idleId: number | undefined
+    let timeoutId: number | undefined
+    type IdleWindow = Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    const scheduleIdle = () => {
+      if (cancelled) return
+      const idleWindow = window as IdleWindow
+      if (typeof idleWindow.requestIdleCallback === "function") {
+        idleId = idleWindow.requestIdleCallback(() => {
+          if (!cancelled) preloadRoute("/applications")
+        }, { timeout: 1500 })
+      } else {
+        timeoutId = window.setTimeout(() => {
+          if (!cancelled) preloadRoute("/applications")
+        }, 600)
+      }
+    }
+    if (document.readyState === "complete") {
+      scheduleIdle()
+    } else {
+      window.addEventListener("load", scheduleIdle, { once: true })
+    }
+    return () => {
+      cancelled = true
+      window.removeEventListener("load", scheduleIdle)
+      const idleWindow = window as IdleWindow
+      if (idleId !== undefined && typeof idleWindow.cancelIdleCallback === "function") {
+        idleWindow.cancelIdleCallback(idleId)
+      }
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId)
+    }
+  }, [])
 
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {

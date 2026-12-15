@@ -26,6 +26,7 @@ import { usePlatforms } from "@/hooks/usePlatforms"
 import { usePreference } from "@/hooks/usePreference"
 import { useResumeMap } from "@/hooks/useResumeMap"
 import { applicationsCsvUrl } from "@/services/data-transfer.service"
+import { getApplication } from "@/services/applications.service"
 import type { ApplicationFilters, ApplicationResponse } from "@/types"
 import { ApplicationBoard } from "./ApplicationBoard"
 import { ApplicationFiltersBar } from "./ApplicationFilters"
@@ -86,9 +87,16 @@ export default function ApplicationsPage() {
   }, [])
 
   function openEdit(application: ApplicationResponse) {
-    setSelected(application)
     setFormIntent("active")
-    setFormOpen(true)
+    if (application.job_description !== undefined) {
+      setSelected(application)
+      setFormOpen(true)
+      return
+    }
+    void getApplication(application.id).then((result) => {
+      setSelected(result.data ?? application)
+      setFormOpen(true)
+    })
   }
 
   return (

@@ -35,6 +35,7 @@ from app.services.updater import (  # noqa: E402
 )
 
 PACKAGE_NAME = "JobTracker-Windows-x64"
+EXPECTED_VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 
 
 def log(message: str) -> None:
@@ -198,7 +199,7 @@ def test_smoke(base: Path, zip_path: Path) -> None:
     install = Install(base, "fresh install", zip_path)
     try:
         install.launch()
-        runtime = install.wait_ready("0.3.0")
+        runtime = install.wait_ready(EXPECTED_VERSION)
         assert_profile_files(install.data_dir)
         assert " " in str(install.root) and " " in str(install.data_dir)
 
@@ -207,13 +208,21 @@ def test_smoke(base: Path, zip_path: Path) -> None:
         assert runtime["backendUrl"] in script, "runtime config does not point to the selected backend port"
         status, content_type, html = http_text(runtime["url"])
         assert status == 200 and "text/html" in content_type and "JobTracker" in html
+        # Single loopback origin: deep links and the static export are served by the backend process (no Node server).
+        assert runtime["url"].startswith(runtime["backendUrl"]), "portable UI must share the backend origin"
+        for deep_path, expected_text in [("/applications", "Applications"), ("/settings", "Settings"), ("/studio", "Resume studio")]:
+            status, content_type, body = http_text(runtime["backendUrl"] + deep_path)
+            assert status == 200 and "text/html" in content_type and expected_text in body, f"deep link {deep_path} failed"
+        asset_path = runtime["backendUrl"] + "/_next/static/"
+        status, _ct, _body = http_text(runtime["backendUrl"] + "/dashboard")
+        assert "src=\"/_next/static/" in _body or "/_next/static/" in _body
 
         _, update = api(runtime["backendUrl"], "GET", "/api/update/status")
-        assert update["portable"] is True and update["current_version"] == "0.3.0"
+        assert update["portable"] is True and update["current_version"] == EXPECTED_VERSION
         assert update["releases_url"] == "https://github.com/leobrqz/JobAppliesTracker/releases"
         # Check endpoint should not crash in portable mode even offline; it may report no release or a network error.
         status, checked = api(runtime["backendUrl"], "POST", "/api/update/check", {})
-        assert status == 200 and checked["current_version"] == "0.3.0"
+        assert status == 200 and checked["current_version"] == EXPECTED_VERSION
 
         app_id = seed_application(runtime, "Portable Smoke Role", "Fictional Co")
         env_path = install.data_dir / ".env"
@@ -224,7 +233,7 @@ def test_smoke(base: Path, zip_path: Path) -> None:
         install.stop()
         assert not install.runtime_file.exists()
         install.launch()
-        reopened = install.wait_ready("0.3.0")
+        reopened = install.wait_ready(EXPECTED_VERSION)
         rows = find_application(reopened, "Portable Smoke Role")
         assert len(rows) == 1 and rows[0]["id"] == app_id, "saved application did not survive reopen"
         assert "JOBAPPLIES_TEST_SENTINEL=keep-me" in env_path.read_text(encoding="utf-8")
@@ -238,7 +247,7 @@ def test_smoke(base: Path, zip_path: Path) -> None:
 
 
 def test_upgrade(base: Path, zip_path: Path, manifest_bytes: bytes, signature_bytes: bytes, manifest: dict) -> None:
-    log("2/3 Upgrade: simulated v0.2.9 -> candidate v0.3.0 with swap, relaunch and data preserved")
+    log(f"2/3 Upgrade: simulated v0.2.9 -> candidate v{EXPECTED_VERSION} with swap, relaunch and data preserved")
     install = Install(base, "upgrade install", zip_path)
     try:
         install.write_version_file("0.2.9")
@@ -255,10 +264,10 @@ def test_upgrade(base: Path, zip_path: Path, manifest_bytes: bytes, signature_by
         assert staged_manifest["version"] == manifest["version"]
         request_apply(staged_manifest, stage_dir, data_dir=install.data_dir)
 
-        new_runtime = install.wait_ready("0.3.0", previous_pid=old_runtime["pid"], timeout=150)
+        new_runtime = install.wait_ready(EXPECTED_VERSION, previous_pid=old_runtime["pid"], timeout=150)
         assert new_runtime["pid"] != old_runtime["pid"]
         new_version = install.read_version_file()["version"]
-        assert new_version == "0.3.0"
+        assert new_version == EXPECTED_VERSION
         rows = find_application(new_runtime, "Upgrade Survival Role")
         assert len(rows) == 1 and rows[0]["id"] == app_id, "application lost during upgrade"
         assert "JOBAPPLIES_TEST_SENTINEL=upgrade" in env_path.read_text(encoding="utf-8"), ".env config lost during upgrade"
@@ -350,8 +359,8 @@ def main() -> int:
 
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     zip_path = Path(args.zip) if args.zip else DIST / f"{PACKAGE_NAME}-{version}.zip"
-    manifest_path = DIST / "update-manifest.json"
-    signature_path = DIST / "update-manifest.sig"
+    manifest_path = zip_path.parent / "update-manifest.json"
+    signature_path = zip_path.parent / "update-manifest.sig"
     for required in (zip_path, manifest_path, signature_path):
         if not required.is_file():
             raise SystemExit(f"Missing build output: {required}. Run packaging/build_portable.py first.")

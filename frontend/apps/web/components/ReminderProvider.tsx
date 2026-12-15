@@ -3,8 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { getActions } from "@/services/actions.service"
-import { getApplications } from "@/services/applications.service"
+import { getReminderActions } from "@/services/actions.service"
+import { getApplicationLabels } from "@/services/applications.service"
 import {
   getNotificationState,
   isReminderDue,
@@ -95,7 +95,7 @@ export function ReminderProvider({ children }: { children: React.ReactNode }) {
     if (refreshing.current) return
     refreshing.current = true
     setIsRefreshing(true)
-    const result = await getActions({ status: "open" })
+    const result = await getReminderActions()
     if (result.error !== null) {
       setError(result.error)
       setOpenActions([])
@@ -109,10 +109,11 @@ export function ReminderProvider({ children }: { children: React.ReactNode }) {
     setLastCheckedAt(Date.now())
 
     // Application labels make reminders readable ("Backend Developer — Acme").
-    // Refreshing them at most every five minutes keeps polling cheap.
+    // Only the referenced ids are fetched, without descriptions or checklists.
     if (result.data.length > 0 && Date.now() - labelsLoadedAt.current > 5 * 60_000) {
       labelsLoadedAt.current = Date.now()
-      const applications = await getApplications({})
+      const ids = [...new Set(result.data.map((action) => action.application_id))]
+      const applications = await getApplicationLabels(ids)
       if (applications.error === null) {
         setLabels(
           Object.fromEntries(

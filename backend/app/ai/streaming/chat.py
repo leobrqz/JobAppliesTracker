@@ -6,11 +6,8 @@ from uuid import uuid4
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
-from pydantic_ai.ui.vercel_ai import response_types as ui
 
-from app.ai.agents import career
 from app.ai.prompts.career import VERSION
-from app.ai.tools.workspace import Workspace
 from app.services import assistant
 
 
@@ -41,6 +38,9 @@ class ChatRequest(assistant.Question):
 
 
 async def process(db, data, emit):
+    from app.ai.agents import career
+    from app.ai.tools.workspace import Workspace
+
     session = Workspace(db, data, emit)
     text = []
     size = 0
@@ -71,6 +71,8 @@ def sse(chunk):
 
 
 async def stream(db, data):
+    from pydantic_ai.ui.vercel_ai import response_types as ui
+
     queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
 

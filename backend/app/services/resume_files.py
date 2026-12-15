@@ -22,9 +22,7 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph
 
 from app.services.resume_analysis import heading, BULLET
 from app.services.resume_ai import Provider, providers, transcribe
-
-MAX_FILE = 10 * 1024 * 1024
-MAX_TEXT = 40000
+from app.services.resume_limits import MAX_FILE, MAX_TEXT
 # PDFium isn't thread-safe, even across separate documents.
 _read_lock = Lock()
 _fonts = Path(reportlab.__file__).parent / "fonts"

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ListFilter, Search } from "lucide-react"
 import { Input } from "@workspace/ui/components/input"
 import { Label } from "@workspace/ui/components/label"
@@ -37,6 +37,25 @@ interface Props {
 
 export function ApplicationFiltersBar({ filters, onChange }: Props) {
   const [expanded, setExpanded] = useState(false)
+  const [search, setSearch] = useState(filters.q ?? "")
+  const lastSent = useRef(filters.q ?? "")
+  useEffect(() => {
+    const external = filters.q ?? ""
+    if (external !== lastSent.current) {
+      lastSent.current = external
+      setSearch(external)
+    }
+  }, [filters.q])
+  useEffect(() => {
+    if (search === lastSent.current) return
+    // Send the first keystroke and clearing immediately; debounce the rest.
+    const immediate = lastSent.current === "" || search === ""
+    const timer = window.setTimeout(() => {
+      lastSent.current = search
+      onChange({ ...filters, q: search || undefined })
+    }, immediate ? 0 : 150)
+    return () => window.clearTimeout(timer)
+  }, [search, filters, onChange])
   const { data: platforms } = usePlatforms()
   const { data: companies } = useCompanies()
   const { data: stages } = useStages()
@@ -67,8 +86,8 @@ export function ApplicationFiltersBar({ filters, onChange }: Props) {
         </Label>
         <Input
           id="applications-search"
-          value={filters.q ?? ""}
-          onChange={(event) => update({ q: event.target.value || undefined })}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
           placeholder="Company, role, stage…"
           type="search"
         />
