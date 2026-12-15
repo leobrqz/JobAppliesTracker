@@ -4,17 +4,20 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32.SafeHandles;
 
 namespace JobTrackerLauncher
 {
@@ -39,8 +42,6 @@ namespace JobTrackerLauncher
         private readonly string _backendDir;
         private readonly string _frontendDir;
         private readonly string _backendExe;
-        private readonly string _frontendNode;
-        private readonly string _frontendServer;
         private readonly string _versionFile;
         private readonly string _exePath;
         private readonly string _logsDir;
@@ -66,9 +67,8 @@ namespace JobTrackerLauncher
         private PictureBox _logoBox;
         private NotifyIcon _tray;
         private System.Windows.Forms.Timer _timer;
-        private Process _backendProcess;
-        private Process _frontendProcess;
-        private Process _windowlessProcess;
+        private JobChildProcess _backendProcess;
+        private IntPtr _jobHandle = IntPtr.Zero;
         private bool _exiting;
         private bool _busy;
         private int _backendPort;
@@ -88,8 +88,6 @@ namespace JobTrackerLauncher
             _backendDir = Path.Combine(_appDir, "backend");
             _frontendDir = Path.Combine(_appDir, "frontend");
             _backendExe = Path.Combine(_backendDir, "jat-backend.exe");
-            _frontendNode = Path.Combine(_frontendDir, "node.exe");
-            _frontendServer = Path.Combine(_frontendDir, "server.js");
             _versionFile = Path.Combine(_appDir, "version.json");
             _dataDir = ResolveDataDir();
             _logsDir = Path.Combine(_dataDir, "logs");
@@ -175,6 +173,23 @@ namespace JobTrackerLauncher
             {
                 OpenExistingInstance();
                 return 0;
+            }
+
+            // One non-inheritable job handle per running launcher instance. It is
+            // deliberately kept open for the whole process lifetime: Windows closes
+            // it when this process exits or is killed, terminating the backend tree.
+            try
+            {
+                _jobHandle = NativeJob.CreateKillOnCloseJob();
+                Log("Launcher job object created (kill-on-close, non-inheritable).");
+            }
+            catch (Exception error)
+            {
+                Log("Could not create launcher job object: " + error.Message);
+                MessageBox.Show("JobTracker could not initialize its process containment.\n\n" + error.Message,
+                    "JobTracker", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ReleaseMutex();
+                return 1;
             }
 
             try
@@ -563,27 +578,20 @@ namespace JobTrackerLauncher
         {
             ProcessStartInfo info = ChildStartInfo(_backendExe, "--init", _backendDir, null);
             StringBuilder output = new StringBuilder();
-            using (Process process = new Process())
+            Action<string> capture = delegate(string line)
             {
-                process.StartInfo = info;
-                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
-                {
-                    if (e.Data != null) { lock (output) output.AppendLine(e.Data); }
-                };
-                process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
-                {
-                    if (e.Data != null) { lock (output) output.AppendLine(e.Data); }
-                };
-                process.Start();
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
+                lock (output) output.AppendLine(line);
+            };
+            using (JobChildProcess process = SpawnProcessInJob(info, capture, capture, "backend --init"))
+            {
                 bool finished = process.WaitForExit(180000);
                 if (!finished)
                 {
-                    KillTree(process.Id);
+                    KillProcessTree(process);
                     throw new InvalidOperationException("Database preparation timed out. See data\\logs\\launcher.log.");
                 }
                 process.WaitForExit();
+                process.WaitForReaders(5000);
                 string text = "";
                 lock (output) text = output.ToString();
                 AppendLog("backend.log", text);
@@ -602,36 +610,28 @@ namespace JobTrackerLauncher
             _backendProcess = StartLoggedProcess(info, "backend.log");
         }
 
-        private void StartFrontend()
+        private JobChildProcess StartLoggedProcess(ProcessStartInfo info, string logFile)
         {
-            ProcessStartInfo info = ChildStartInfo(_frontendNode, "\"" + _frontendServer + "\"", _frontendDir,
-                new string[][]
-                {
-                    new string[] { "PORT", _frontendPort.ToString() },
-                    new string[] { "HOSTNAME", "127.0.0.1" },
-                    new string[] { "NODE_ENV", "production" },
-                    new string[] { "NEXT_TELEMETRY_DISABLED", "1" },
-                    new string[] { "JOBTRACKER_API_URL", "http://127.0.0.1:" + _backendPort }
-                });
-            _frontendProcess = StartLoggedProcess(info, "frontend.log");
+            return SpawnProcessInJob(
+                info,
+                delegate(string line) { AppendLog(logFile, line); },
+                delegate(string line) { AppendLog(logFile, line); },
+                "backend service");
         }
 
-        private Process StartLoggedProcess(ProcessStartInfo info, string logFile)
+        private JobChildProcess SpawnProcessInJob(ProcessStartInfo info, Action<string> stdout, Action<string> stderr, string label)
         {
-            Process process = new Process();
-            process.StartInfo = info;
-            process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
+            if (_jobHandle == IntPtr.Zero)
+                throw new InvalidOperationException("Launcher job object is unavailable; refusing to start " + label + " without containment.");
+            try
             {
-                if (e.Data != null) AppendLog(logFile, e.Data);
-            };
-            process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                return JobChildProcess.Start(_jobHandle, info, stdout, stderr);
+            }
+            catch (Exception error)
             {
-                if (e.Data != null) AppendLog(logFile, e.Data);
-            };
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            return process;
+                Log("Could not start " + label + " inside launcher job object: " + error.Message);
+                throw new InvalidOperationException("Could not start " + label + " safely: " + error.Message, error);
+            }
         }
 
         private static int FindFreePort(int preferred)
@@ -665,7 +665,7 @@ namespace JobTrackerLauncher
             }
         }
 
-        private static bool WaitForUrl(string url, Process process, int timeoutMs)
+        private static bool WaitForUrl(string url, JobChildProcess process, int timeoutMs)
         {
             Stopwatch watch = Stopwatch.StartNew();
             while (watch.ElapsedMilliseconds < timeoutMs)
@@ -794,14 +794,34 @@ namespace JobTrackerLauncher
         {
             lock (_childLock)
             {
-                KillProcessTree(_backendProcess);
-                KillProcessTree(_windowlessProcess);
+                bool jobTerminated = false;
+                if (_jobHandle != IntPtr.Zero)
+                {
+                    jobTerminated = NativeJob.TerminateJob(_jobHandle);
+                    if (!jobTerminated)
+                        Log("Could not terminate backend job object: " + new Win32Exception(Marshal.GetLastWin32Error()).Message);
+                }
+                JobChildProcess process = _backendProcess;
                 _backendProcess = null;
-                _windowlessProcess = null;
+                if (process != null)
+                {
+                    try
+                    {
+                        bool exited = process.WaitForExit(jobTerminated ? 5000 : 0);
+                        if (!exited)
+                        {
+                            KillTree(process.Id);
+                            process.WaitForExit(5000);
+                        }
+                        process.WaitForReaders(2000);
+                    }
+                    catch { }
+                    try { process.Dispose(); } catch { }
+                }
             }
         }
 
-        private void KillProcessTree(Process process)
+        private void KillProcessTree(JobChildProcess process)
         {
             if (process == null) return;
             try
@@ -811,6 +831,7 @@ namespace JobTrackerLauncher
                     KillTree(process.Id);
                     process.WaitForExit(5000);
                 }
+                process.WaitForReaders(2000);
             }
             catch { }
             try { process.Dispose(); } catch { }
@@ -1246,6 +1267,551 @@ namespace JobTrackerLauncher
         private void Log(string message)
         {
             AppendLog("launcher.log", message);
+        }
+    }
+
+    internal static class NativeMethods
+    {
+        internal const uint HANDLE_FLAG_INHERIT = 0x00000001;
+        internal const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
+        internal const int JobObjectExtendedLimitInformation = 9;
+        internal const uint GENERIC_READ = 0x80000000;
+        internal const uint FILE_SHARE_READ = 0x00000001;
+        internal const uint FILE_SHARE_WRITE = 0x00000002;
+        internal const uint OPEN_EXISTING = 3;
+        internal const uint STARTF_USESTDHANDLES = 0x00000100;
+        internal const uint CREATE_NO_WINDOW = 0x08000000;
+        internal const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
+        internal const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
+        internal const uint WAIT_OBJECT_0 = 0x00000000;
+        internal const uint WAIT_FAILED = 0xFFFFFFFF;
+        internal const uint INFINITE = 0xFFFFFFFF;
+        internal const uint STILL_ACTIVE = 259;
+        internal static readonly IntPtr PROC_THREAD_ATTRIBUTE_HANDLE_LIST = new IntPtr(0x00020002);
+        internal static readonly IntPtr PROC_THREAD_ATTRIBUTE_JOB_LIST = new IntPtr(0x0002000D);
+        internal static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr(-1);
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct SECURITY_ATTRIBUTES
+        {
+            public int nLength;
+            public IntPtr lpSecurityDescriptor;
+            [MarshalAs(UnmanagedType.Bool)] public bool bInheritHandle;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        internal struct STARTUPINFO
+        {
+            public int cb;
+            public IntPtr lpReserved;
+            public IntPtr lpDesktop;
+            public IntPtr lpTitle;
+            public int dwX;
+            public int dwY;
+            public int dwXSize;
+            public int dwYSize;
+            public int dwXCountChars;
+            public int dwYCountChars;
+            public int dwFillAttribute;
+            public int dwFlags;
+            public short wShowWindow;
+            public short cbReserved2;
+            public IntPtr lpReserved2;
+            public IntPtr hStdInput;
+            public IntPtr hStdOutput;
+            public IntPtr hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct STARTUPINFOEX
+        {
+            public STARTUPINFO StartupInfo;
+            public IntPtr lpAttributeList;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct PROCESS_INFORMATION
+        {
+            public IntPtr hProcess;
+            public IntPtr hThread;
+            public int dwProcessId;
+            public int dwThreadId;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize;
+            public UIntPtr MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct IO_COUNTERS
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+            public IO_COUNTERS IoInfo;
+            public UIntPtr ProcessMemoryLimit;
+            public UIntPtr JobMemoryLimit;
+            public UIntPtr PeakProcessMemoryUsed;
+            public UIntPtr PeakJobMemoryUsed;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern IntPtr CreateJobObjectW(ref SECURITY_ATTRIBUTES lpJobAttributes, string lpName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool SetInformationJobObject(IntPtr hJob, int infoClass, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, uint infoLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool TerminateJobObject(IntPtr hJob, uint exitCode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool IsProcessInJob(IntPtr processHandle, IntPtr jobHandle, [MarshalAs(UnmanagedType.Bool)] out bool result);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool SetHandleInformation(IntPtr hObject, uint mask, uint flags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool CreatePipe(out IntPtr hReadPipe, out IntPtr hWritePipe, ref SECURITY_ATTRIBUTES lpPipeAttributes, uint bufferSize);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern IntPtr CreateFileW(string lpFileName, uint desiredAccess, uint shareMode, ref SECURITY_ATTRIBUTES lpSecurityAttributes,
+            uint creationDisposition, uint flagsAndAttributes, IntPtr hTemplateFile);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool CreateProcessW(string lpApplicationName, StringBuilder lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes,
+            [MarshalAs(UnmanagedType.Bool)] bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory,
+            ref STARTUPINFOEX lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool InitializeProcThreadAttributeList(IntPtr lpAttributeList, int dwAttributeCount, int dwFlags, ref IntPtr lpSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool UpdateProcThreadAttribute(IntPtr lpAttributeList, uint dwFlags, IntPtr attribute, IntPtr lpValue, IntPtr cbSize,
+            IntPtr lpPreviousValue, IntPtr lpReturnSize);
+
+        [DllImport("kernel32.dll")]
+        internal static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool TerminateProcess(IntPtr hProcess, uint exitCode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        internal static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool CloseHandle(IntPtr hObject);
+
+        internal static string Win32Message(string operation, int error)
+        {
+            return operation + " failed: " + new Win32Exception(error).Message + " (win32 " + error + ")";
+        }
+    }
+
+    internal static class NativeJob
+    {
+        public static IntPtr CreateKillOnCloseJob()
+        {
+            NativeMethods.SECURITY_ATTRIBUTES attributes = new NativeMethods.SECURITY_ATTRIBUTES();
+            attributes.nLength = Marshal.SizeOf(typeof(NativeMethods.SECURITY_ATTRIBUTES));
+            attributes.lpSecurityDescriptor = IntPtr.Zero;
+            attributes.bInheritHandle = false;
+            IntPtr job = NativeMethods.CreateJobObjectW(ref attributes, null);
+            if (job == IntPtr.Zero)
+            {
+                int error = Marshal.GetLastWin32Error();
+                throw new Win32Exception(error, NativeMethods.Win32Message("CreateJobObject", error));
+            }
+            try
+            {
+                if (!NativeMethods.SetHandleInformation(job, NativeMethods.HANDLE_FLAG_INHERIT, 0))
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    throw new Win32Exception(error, NativeMethods.Win32Message("SetHandleInformation(job)", error));
+                }
+                NativeMethods.JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = new NativeMethods.JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                info.BasicLimitInformation.LimitFlags = NativeMethods.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                uint length = (uint)Marshal.SizeOf(typeof(NativeMethods.JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
+                if (!NativeMethods.SetInformationJobObject(job, NativeMethods.JobObjectExtendedLimitInformation, ref info, length))
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    throw new Win32Exception(error, NativeMethods.Win32Message("SetInformationJobObject(KILL_ON_JOB_CLOSE)", error));
+                }
+                return job;
+            }
+            catch
+            {
+                NativeMethods.CloseHandle(job);
+                throw;
+            }
+        }
+
+        public static bool TerminateJob(IntPtr job)
+        {
+            if (job == IntPtr.Zero) return false;
+            return NativeMethods.TerminateJobObject(job, 1);
+        }
+    }
+
+    internal sealed class JobChildProcess : IDisposable
+    {
+        private IntPtr _processHandle;
+        private readonly int _pid;
+        private Thread _stdoutThread;
+        private Thread _stderrThread;
+
+        private JobChildProcess(IntPtr processHandle, int pid)
+        {
+            _processHandle = processHandle;
+            _pid = pid;
+        }
+
+        public int Id { get { return _pid; } }
+
+        public bool HasExited
+        {
+            get
+            {
+                IntPtr handle = _processHandle;
+                if (handle == IntPtr.Zero) return true;
+                uint result = NativeMethods.WaitForSingleObject(handle, 0);
+                if (result == NativeMethods.WAIT_FAILED)
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                return result == NativeMethods.WAIT_OBJECT_0;
+            }
+        }
+
+        public int ExitCode
+        {
+            get
+            {
+                IntPtr handle = _processHandle;
+                if (handle == IntPtr.Zero) throw new ObjectDisposedException("JobChildProcess");
+                uint code;
+                if (!NativeMethods.GetExitCodeProcess(handle, out code))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                return unchecked((int)code);
+            }
+        }
+
+        public bool WaitForExit(int milliseconds)
+        {
+            IntPtr handle = _processHandle;
+            if (handle == IntPtr.Zero) return true;
+            uint result = NativeMethods.WaitForSingleObject(handle, (uint)milliseconds);
+            if (result == NativeMethods.WAIT_FAILED)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            return result == NativeMethods.WAIT_OBJECT_0;
+        }
+
+        public void WaitForExit()
+        {
+            IntPtr handle = _processHandle;
+            if (handle == IntPtr.Zero) return;
+            NativeMethods.WaitForSingleObject(handle, NativeMethods.INFINITE);
+        }
+
+        public void WaitForReaders(int milliseconds)
+        {
+            Thread stdout = _stdoutThread;
+            if (stdout != null) stdout.Join(milliseconds);
+            Thread stderr = _stderrThread;
+            if (stderr != null) stderr.Join(milliseconds);
+        }
+
+        public void Dispose()
+        {
+            IntPtr handle = _processHandle;
+            _processHandle = IntPtr.Zero;
+            if (handle != IntPtr.Zero)
+            {
+                try { NativeMethods.CloseHandle(handle); } catch { }
+            }
+        }
+
+        private void Terminate()
+        {
+            IntPtr handle = _processHandle;
+            if (handle == IntPtr.Zero) return;
+            try
+            {
+                NativeMethods.TerminateProcess(handle, 1);
+                NativeMethods.WaitForSingleObject(handle, 5000);
+            }
+            catch { }
+        }
+
+        public static JobChildProcess Start(IntPtr jobHandle, ProcessStartInfo info, Action<string> stdoutSink, Action<string> stderrSink)
+        {
+            if (jobHandle == IntPtr.Zero)
+                throw new InvalidOperationException("Job object handle is unavailable.");
+            IntPtr readOut = IntPtr.Zero;
+            IntPtr writeOut = IntPtr.Zero;
+            IntPtr readErr = IntPtr.Zero;
+            IntPtr writeErr = IntPtr.Zero;
+            IntPtr stdinHandle = IntPtr.Zero;
+            IntPtr attributeList = IntPtr.Zero;
+            IntPtr jobArray = IntPtr.Zero;
+            IntPtr handleArray = IntPtr.Zero;
+            IntPtr envBlock = IntPtr.Zero;
+            bool attributeListInitialized = false;
+            NativeMethods.PROCESS_INFORMATION processInfo = new NativeMethods.PROCESS_INFORMATION();
+            JobChildProcess child = null;
+            try
+            {
+                NativeMethods.SECURITY_ATTRIBUTES inheritable = new NativeMethods.SECURITY_ATTRIBUTES();
+                inheritable.nLength = Marshal.SizeOf(typeof(NativeMethods.SECURITY_ATTRIBUTES));
+                inheritable.lpSecurityDescriptor = IntPtr.Zero;
+                inheritable.bInheritHandle = true;
+
+                if (!NativeMethods.CreatePipe(out readOut, out writeOut, ref inheritable, 0))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (!NativeMethods.SetHandleInformation(readOut, NativeMethods.HANDLE_FLAG_INHERIT, 0))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (!NativeMethods.CreatePipe(out readErr, out writeErr, ref inheritable, 0))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (!NativeMethods.SetHandleInformation(readErr, NativeMethods.HANDLE_FLAG_INHERIT, 0))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                stdinHandle = NativeMethods.CreateFileW("NUL", NativeMethods.GENERIC_READ,
+                    NativeMethods.FILE_SHARE_READ | NativeMethods.FILE_SHARE_WRITE, ref inheritable,
+                    NativeMethods.OPEN_EXISTING, 0, IntPtr.Zero);
+                if (stdinHandle == NativeMethods.INVALID_HANDLE_VALUE)
+                {
+                    stdinHandle = IntPtr.Zero;
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
+
+                IntPtr size = IntPtr.Zero;
+                NativeMethods.InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
+                if (size == IntPtr.Zero)
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                attributeList = Marshal.AllocHGlobal(size);
+                if (!NativeMethods.InitializeProcThreadAttributeList(attributeList, 2, 0, ref size))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                attributeListInitialized = true;
+
+                jobArray = Marshal.AllocHGlobal(IntPtr.Size);
+                Marshal.WriteIntPtr(jobArray, jobHandle);
+                if (!NativeMethods.UpdateProcThreadAttribute(attributeList, 0, NativeMethods.PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                    jobArray, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+
+                handleArray = Marshal.AllocHGlobal(IntPtr.Size * 3);
+                Marshal.WriteIntPtr(handleArray, 0, stdinHandle);
+                Marshal.WriteIntPtr(handleArray, IntPtr.Size, writeOut);
+                Marshal.WriteIntPtr(handleArray, IntPtr.Size * 2, writeErr);
+                if (!NativeMethods.UpdateProcThreadAttribute(attributeList, 0, NativeMethods.PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                    handleArray, new IntPtr(IntPtr.Size * 3), IntPtr.Zero, IntPtr.Zero))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+
+                string commandLineText = QuoteArgument(info.FileName) +
+                    (string.IsNullOrEmpty(info.Arguments) ? "" : " " + info.Arguments);
+                StringBuilder commandLine = new StringBuilder(commandLineText, commandLineText.Length + 16);
+                byte[] environmentBytes = BuildEnvironmentBlock(info.EnvironmentVariables);
+                envBlock = Marshal.AllocHGlobal(environmentBytes.Length);
+                Marshal.Copy(environmentBytes, 0, envBlock, environmentBytes.Length);
+
+                NativeMethods.STARTUPINFOEX startup = new NativeMethods.STARTUPINFOEX();
+                startup.StartupInfo.cb = Marshal.SizeOf(typeof(NativeMethods.STARTUPINFOEX));
+                startup.StartupInfo.dwFlags = (int)NativeMethods.STARTF_USESTDHANDLES;
+                startup.StartupInfo.hStdInput = stdinHandle;
+                startup.StartupInfo.hStdOutput = writeOut;
+                startup.StartupInfo.hStdError = writeErr;
+                startup.lpAttributeList = attributeList;
+
+                uint flags = NativeMethods.CREATE_UNICODE_ENVIRONMENT | NativeMethods.CREATE_NO_WINDOW |
+                    NativeMethods.EXTENDED_STARTUPINFO_PRESENT;
+                if (!NativeMethods.CreateProcessW(info.FileName, commandLine, IntPtr.Zero, IntPtr.Zero, true,
+                    flags, envBlock, info.WorkingDirectory, ref startup, out processInfo))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+
+                if (processInfo.hThread != IntPtr.Zero)
+                {
+                    NativeMethods.CloseHandle(processInfo.hThread);
+                    processInfo.hThread = IntPtr.Zero;
+                }
+                CloseIfValid(ref stdinHandle);
+                CloseIfValid(ref writeOut);
+                CloseIfValid(ref writeErr);
+
+                bool inJob;
+                if (!NativeMethods.IsProcessInJob(processInfo.hProcess, jobHandle, out inJob) || !inJob)
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    throw new InvalidOperationException("Created process was not verified inside the launcher job object; terminating it." +
+                        (error != 0 ? " " + NativeMethods.Win32Message("IsProcessInJob", error) : ""));
+                }
+
+                child = new JobChildProcess(processInfo.hProcess, processInfo.dwProcessId);
+                processInfo.hProcess = IntPtr.Zero;
+                IntPtr stdoutRead = readOut;
+                readOut = IntPtr.Zero;
+                child._stdoutThread = StartReader(stdoutRead, stdoutSink, "JobTracker backend stdout");
+                IntPtr stderrRead = readErr;
+                readErr = IntPtr.Zero;
+                child._stderrThread = StartReader(stderrRead, stderrSink, "JobTracker backend stderr");
+                return child;
+            }
+            catch
+            {
+                if (child != null)
+                {
+                    child.Terminate();
+                    child.Dispose();
+                }
+                if (processInfo.hThread != IntPtr.Zero)
+                {
+                    NativeMethods.CloseHandle(processInfo.hThread);
+                    processInfo.hThread = IntPtr.Zero;
+                }
+                if (processInfo.hProcess != IntPtr.Zero)
+                {
+                    NativeMethods.TerminateProcess(processInfo.hProcess, 1);
+                    NativeMethods.WaitForSingleObject(processInfo.hProcess, 5000);
+                    NativeMethods.CloseHandle(processInfo.hProcess);
+                    processInfo.hProcess = IntPtr.Zero;
+                }
+                throw;
+            }
+            finally
+            {
+                if (attributeListInitialized) NativeMethods.DeleteProcThreadAttributeList(attributeList);
+                if (attributeList != IntPtr.Zero) Marshal.FreeHGlobal(attributeList);
+                if (jobArray != IntPtr.Zero) Marshal.FreeHGlobal(jobArray);
+                if (handleArray != IntPtr.Zero) Marshal.FreeHGlobal(handleArray);
+                if (envBlock != IntPtr.Zero) Marshal.FreeHGlobal(envBlock);
+                CloseIfValid(ref stdinHandle);
+                CloseIfValid(ref writeOut);
+                CloseIfValid(ref writeErr);
+                CloseIfValid(ref readOut);
+                CloseIfValid(ref readErr);
+            }
+        }
+
+        private static void CloseIfValid(ref IntPtr handle)
+        {
+            IntPtr value = handle;
+            handle = IntPtr.Zero;
+            if (value != IntPtr.Zero && value != NativeMethods.INVALID_HANDLE_VALUE)
+            {
+                try { NativeMethods.CloseHandle(value); } catch { }
+            }
+        }
+
+        private static Thread StartReader(IntPtr readHandle, Action<string> sink, string name)
+        {
+            Action<string> output = sink ?? delegate(string line) { };
+            SafeFileHandle safeHandle = new SafeFileHandle(readHandle, true);
+            FileStream stream = null;
+            StreamReader reader = null;
+            try
+            {
+                stream = new FileStream(safeHandle, FileAccess.Read, 4096, false);
+                reader = new StreamReader(stream, new UTF8Encoding(false), true);
+            }
+            catch
+            {
+                if (reader != null) reader.Dispose();
+                else if (stream != null) stream.Dispose();
+                else safeHandle.Dispose();
+                throw;
+            }
+            StreamReader captured = reader;
+            Thread thread = new Thread(delegate()
+            {
+                try
+                {
+                    string line;
+                    while ((line = captured.ReadLine()) != null)
+                    {
+                        try { output(line); } catch { }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    try { captured.Dispose(); } catch { }
+                }
+            });
+            thread.IsBackground = true;
+            thread.Name = name;
+            thread.Start();
+            return thread;
+        }
+
+        private static string QuoteArgument(string value)
+        {
+            value = value ?? "";
+            if (value.Length > 0 && value.IndexOfAny(new char[] { ' ', '\t', '"' }) < 0)
+                return value;
+            StringBuilder builder = new StringBuilder();
+            builder.Append('"');
+            int backslashes = 0;
+            foreach (char character in value)
+            {
+                if (character == '\\') backslashes++;
+                else if (character == '"')
+                {
+                    builder.Append('\\', backslashes * 2 + 1);
+                    builder.Append('"');
+                    backslashes = 0;
+                }
+                else
+                {
+                    if (backslashes > 0) { builder.Append('\\', backslashes); backslashes = 0; }
+                    builder.Append(character);
+                }
+            }
+            builder.Append('\\', backslashes * 2);
+            builder.Append('"');
+            return builder.ToString();
+        }
+
+        private static byte[] BuildEnvironmentBlock(IEnumerable environment)
+        {
+            List<string> entries = new List<string>();
+            foreach (DictionaryEntry entry in environment)
+            {
+                string key = Convert.ToString(entry.Key);
+                if (string.IsNullOrEmpty(key)) continue;
+                string value = entry.Value == null ? "" : Convert.ToString(entry.Value);
+                entries.Add(key + "=" + value);
+            }
+            entries.Sort(StringComparer.OrdinalIgnoreCase);
+            string block = string.Join("\0", entries.ToArray()) + "\0\0";
+            return Encoding.Unicode.GetBytes(block);
         }
     }
 }

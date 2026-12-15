@@ -508,7 +508,7 @@ def test_update_manager_auto_check_disabled_outside_portable(monkeypatch):
     try:
         status = manager.status()
         assert status["portable"] is False
-        assert status["current_version"] == "0.3.1"
+        assert status["current_version"] == "0.3.2"
         assert status["releases_url"] == "https://github.com/leobrqz/JobAppliesTracker/releases"
         manager.start_background()
         assert manager._started is False

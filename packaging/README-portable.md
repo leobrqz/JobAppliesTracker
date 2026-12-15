@@ -17,7 +17,9 @@ needs is inside this folder. Extract it anywhere you can write to, for example
    (system tray) so the app keeps running.
 4. Use the tray icon to reopen JobTracker, open your data folder, check for
    updates, or **Stop and exit**. Closing only the browser tab does not stop
-   the local services.
+   the local services. If `JobTracker.exe` exits, crashes or is terminated,
+   Windows closes its per-instance Job Object and stops the bundled backend
+   tree so no local service is left running.
 
 Windows may show a SmartScreen prompt because the launcher is not code-signed
 with a commercial certificate. The release also publishes SHA-256 hashes so
@@ -97,7 +99,9 @@ reabrir, abrir a pasta de dados, ver atualizações ou sair.
 **Dados:** tudo fica em `data\` ao lado do executável
 (`jobappliestracker.db`, `storage\`, `.env` e `logs\`). Atualizações trocam
 apenas `app\` e `JobTracker.exe`, preservando `data\`. Configure chaves de IA
-opcionais em `data\.env` e reinicie o app.
+opcionais em `data\.env` e reinicie o app. Se `JobTracker.exe` for encerrado,
+falhar ou for finalizado à força, o Job Object por instância do Windows é
+fechado e o backend local é encerrado junto, sem deixar serviço órfão.
 
 **Atualização:** o app verifica automaticamente releases estáveis no GitHub,
 sem bloquear a inicialização. Em **Settings → Updates** aparecem a versão

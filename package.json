@@ -1,7 +1,7 @@
 {
   "name": "jobappliestracker",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Local development runner for the FastAPI backend and Next.js frontend.",
   "scripts": {
     "dev": "node scripts/dev.mjs"

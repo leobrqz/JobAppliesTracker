@@ -35,6 +35,15 @@ JobTracker-Windows-x64/
   data/                   created on first run; never replaced by updates
 ```
 
+### Process lifecycle
+
+The launcher places the bundled backend and its child processes in a
+per-instance Windows Job Object configured with kill-on-close. If the launcher
+exits, crashes or is terminated, Windows closes the job handle and stops the
+backend tree, releasing its loopback port and files. The browser, a second
+launcher instance, the update relaunch process and unrelated programs are not
+placed in that job.
+
 ### Data, settings and secrets
 
 | Path | Purpose |

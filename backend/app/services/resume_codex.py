@@ -129,7 +129,7 @@ class _Session:
 
     def initialize(self, cwd):
         self.request("initialize", {
-            "clientInfo": {"name": "jobtracker_studio", "title": "JobTracker", "version": "0.3.1"},
+            "clientInfo": {"name": "jobtracker_studio", "title": "JobTracker", "version": "0.3.2"},
             "capabilities": {"experimentalApi": True},
         })
         self.send({"method": "initialized", "params": {}})

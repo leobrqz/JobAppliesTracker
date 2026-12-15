@@ -37,7 +37,7 @@ def test_update_status_endpoint_reports_version_and_portable_flag(client: TestCl
     response = client.get("/api/update/status")
     assert response.status_code == 200
     payload = response.json()
-    assert payload["current_version"] == "0.3.1"
+    assert payload["current_version"] == "0.3.2"
     assert payload["portable"] is False
     assert payload["platform"] == "windows-x64"
     assert payload["releases_url"] == "https://github.com/leobrqz/JobAppliesTracker/releases"
